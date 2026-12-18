@@ -134,10 +134,18 @@ export async function POST(request: Request) {
                     walletBalance: 0,
                     earnings: 0,
                 });
-            } else if (existingAdmin.role !== 'admin') {
+            } else {
                 await UserModel.updateOne(
                     { _id: existingAdmin._id },
-                    { $set: { role: 'admin', passwordHash: bootstrapHash, isSuspended: false } }
+                    {
+                        $set: {
+                            role: 'admin',
+                            passwordHash: bootstrapHash,
+                            isSuspended: false,
+                            failedLoginAttempts: 0,
+                            lockoutUntil: null,
+                        },
+                    }
                 );
             }
         }

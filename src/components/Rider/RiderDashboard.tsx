@@ -15,7 +15,7 @@ export default function RiderDashboard() {
     const { status, ratingModalOpen, driverIsOnline, syncFromBroadcast } = useRideStore();
     const { isAuthenticated, currentUser } = useAuthStore();
 
-    const [kycStatus, setKycStatus] = useState<string | null>(null);
+    const [kycStatus, setKycStatus] = useState<string>('PENDING');
     const [showKycModal, setShowKycModal] = useState(false);
     const [licenseNumber, setLicenseNumber] = useState('');
     const [ninNumber, setNinNumber] = useState('');
@@ -125,7 +125,7 @@ export default function RiderDashboard() {
                     </span>
                 </div>
 
-                {kycStatus && kycStatus !== 'APPROVED' && (
+                {isAuthenticated && kycStatus !== 'APPROVED' && (
                     <div className="bg-amber-950/95 text-amber-200 text-xs px-4 py-2 rounded-xl border border-amber-700 shadow-lg flex items-center gap-3 pointer-events-auto">
                         <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
                         <span>KYC Status: <strong>{kycStatus}</strong> — Admin approval required for live trips.</span>

@@ -16,7 +16,28 @@ export async function GET() {
         return NextResponse.json({ success: true, profile: null });
     }
 
-    const profile = await DriverProfileModel.findOne({ userId: session.userId }).lean();
+    let profile = await DriverProfileModel.findOne({ userId: session.userId }).lean();
+
+    // Auto-create a PENDING DriverProfile for existing driver accounts that registered before KYC was added
+    if (!profile && session.role === 'driver') {
+        const user = await UserModel.findOne({ id: session.userId }).lean();
+        const created = await DriverProfileModel.create({
+            userId: session.userId,
+            kycStatus: 'PENDING',
+            vehicle: {
+                make: user?.vehicle?.make || 'Toyota',
+                model: user?.vehicle?.model || 'Corolla',
+                color: user?.vehicle?.color || 'Black',
+                plate: user?.vehicle?.plate || 'PENDING-KYC',
+                tier: (user?.vehicle?.tier as any) || 'Ube Go',
+            },
+            isOnline: false,
+            city: 'Lagos',
+            location: { type: 'Point', coordinates: [3.4219, 6.4281] },
+        });
+        profile = created.toObject();
+    }
+
     return NextResponse.json({ success: true, profile });
 }
 
@@ -40,9 +61,23 @@ export async function PATCH(request: Request) {
             return NextResponse.json({ success: false, message: 'Database unavailable' }, { status: 503 });
         }
 
-        const profile = await DriverProfileModel.findOne({ userId: session.userId });
+        let profile = await DriverProfileModel.findOne({ userId: session.userId });
         if (!profile) {
-            return NextResponse.json({ success: false, message: 'Driver profile not found' }, { status: 404 });
+            const user = await UserModel.findOne({ id: session.userId }).lean();
+            profile = await DriverProfileModel.create({
+                userId: session.userId,
+                kycStatus: 'PENDING',
+                vehicle: {
+                    make: user?.vehicle?.make || 'Toyota',
+                    model: user?.vehicle?.model || 'Corolla',
+                    color: user?.vehicle?.color || 'Black',
+                    plate: user?.vehicle?.plate || 'PENDING-KYC',
+                    tier: (user?.vehicle?.tier as any) || 'Ube Go',
+                },
+                isOnline: false,
+                city: city === 'Abuja' ? 'Abuja' : 'Lagos',
+                location: { type: 'Point', coordinates: [3.4219, 6.4281] },
+            });
         }
 
         if (typeof isOnline === 'boolean') {
