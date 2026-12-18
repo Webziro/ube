@@ -21,11 +21,17 @@ import {
 type AdminTab = 'overview' | 'drivers' | 'rides' | 'users' | 'pricing' | 'payouts';
 
 export default function AdminDashboardPage() {
-    const { currentUser, isAuthenticated, sessionChecked, setAuthModalOpen, logout } = useAuthStore();
+    const { currentUser, isAuthenticated, sessionChecked, login, logout } = useAuthStore();
     const [tab, setTab] = useState<AdminTab>('overview');
     const [loading, setLoading] = useState(false);
     const [feedback, setFeedback] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
+
+    // Direct inline Admin Sign-In form state
+    const [adminEmail, setAdminEmail] = useState('');
+    const [adminPassword, setAdminPassword] = useState('');
+    const [adminLoginLoading, setAdminLoginLoading] = useState(false);
+    const [adminLoginError, setAdminLoginError] = useState<string | null>(null);
 
     const [metrics, setMetrics] = useState<any>(null);
     const [securityLogs, setSecurityLogs] = useState<any[]>([]);
@@ -178,6 +184,27 @@ export default function AdminDashboardPage() {
         }
     };
 
+    const handleAdminSignIn = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setAdminLoginError(null);
+        setAdminLoginLoading(true);
+        const res = await login({
+            phoneOrEmail: adminEmail.trim(),
+            pin: adminPassword,
+        });
+        setAdminLoginLoading(false);
+        if (!res.success) {
+            setAdminLoginError(res.message || 'Invalid administrator credentials.');
+        } else {
+            const signedInUser = useAuthStore.getState().currentUser;
+            if (signedInUser && signedInUser.role !== 'admin') {
+                setAdminLoginError(
+                    `Signed in as ${signedInUser.email}, but this account has role "${signedInUser.role}" (admin required).`
+                );
+            }
+        }
+    };
+
     return (
         <main className="w-screen h-screen flex flex-col overflow-hidden bg-black text-white font-sans">
             <Header />
@@ -196,12 +223,46 @@ export default function AdminDashboardPage() {
                                 Sign in with an administrator account to access Ube Operations.
                             </p>
                             {!isAuthenticated ? (
-                                <button
-                                    onClick={() => setAuthModalOpen(true, 'login', 'passenger')}
-                                    className="w-full py-3 bg-white text-black font-bold text-xs rounded-xl hover:bg-zinc-200 transition"
-                                >
-                                    Sign in as Administrator
-                                </button>
+                                <form onSubmit={handleAdminSignIn} className="space-y-3 text-left pt-2">
+                                    {adminLoginError && (
+                                        <div className="p-2.5 bg-red-950/80 border border-red-700 text-red-300 text-xs rounded-xl">
+                                            {adminLoginError}
+                                        </div>
+                                    )}
+                                    <div>
+                                        <label className="text-[11px] font-bold text-zinc-400 block mb-1">
+                                            Admin Email
+                                        </label>
+                                        <input
+                                            type="email"
+                                            value={adminEmail}
+                                            onChange={(e) => setAdminEmail(e.target.value)}
+                                            placeholder="admin@ube.ng"
+                                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl p-3 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white"
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="text-[11px] font-bold text-zinc-400 block mb-1">
+                                            Password
+                                        </label>
+                                        <input
+                                            type="password"
+                                            value={adminPassword}
+                                            onChange={(e) => setAdminPassword(e.target.value)}
+                                            placeholder="••••••••"
+                                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl p-3 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white"
+                                            required
+                                        />
+                                    </div>
+                                    <button
+                                        type="submit"
+                                        disabled={adminLoginLoading}
+                                        className="w-full py-3 bg-white text-black font-bold text-xs rounded-xl hover:bg-zinc-200 disabled:opacity-50 transition"
+                                    >
+                                        {adminLoginLoading ? 'Signing in...' : 'Sign in as Administrator'}
+                                    </button>
+                                </form>
                             ) : (
                                 <div className="space-y-3 pt-2">
                                     <p className="text-[11px] font-mono text-amber-400">
@@ -210,11 +271,11 @@ export default function AdminDashboardPage() {
                                     <button
                                         onClick={async () => {
                                             await logout();
-                                            setAuthModalOpen(true, 'login', 'passenger');
+                                            setAdminLoginError(null);
                                         }}
                                         className="w-full py-3 bg-white text-black font-bold text-xs rounded-xl hover:bg-zinc-200 transition"
                                     >
-                                        Sign Out &amp; Sign In as Administrator
+                                        Sign Out to Switch to Admin Account
                                     </button>
                                 </div>
                             )}
