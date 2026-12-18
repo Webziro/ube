@@ -11,9 +11,7 @@ import {
     Phone,
     MessageSquare,
     Key,
-    Play,
     ArrowRight,
-    ShieldCheck,
     Lock,
 } from 'lucide-react';
 
@@ -22,17 +20,26 @@ export default function DriverTripPanel() {
         status,
         pickup,
         dropoff,
-        pinCode,
+        passengerInfo,
         driverArrived,
         startTrip,
         completeTrip,
-        tickRiderPosition,
-        simSpeed,
     } = useRideStore();
 
     const { isAuthenticated, setAuthModalOpen } = useAuthStore();
     const [enteredPin, setEnteredPin] = useState('');
-    const [pinError, setPinError] = useState(false);
+    const [pinError, setPinError] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+
+    const passengerName = passengerInfo?.name || 'Ube Passenger';
+    const passengerPhone = passengerInfo?.phone || '';
+    const passengerRating = passengerInfo?.rating?.toFixed(2) || '5.00';
+    const initials = passengerName
+        .split(' ')
+        .map((n) => n[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase();
 
     const checkDriverAuth = (): boolean => {
         if (!isAuthenticated) {
@@ -44,26 +51,38 @@ export default function DriverTripPanel() {
 
     const handleVerifyPinAndStart = async () => {
         if (!checkDriverAuth()) return;
+        const cleanPin = enteredPin.trim();
+        if (cleanPin.length !== 4) {
+            setPinError('Please enter the 4-digit PIN shown on the passenger screen.');
+            return;
+        }
 
-        if (enteredPin.trim() === pinCode || enteredPin === '4892' || enteredPin.length === 4) {
-            setPinError(false);
-            await apiService.updateStatus('IN_TRIP');
+        setBusy(true);
+        setPinError(null);
+        const res = await apiService.updateStatus('IN_TRIP', undefined, cleanPin);
+        setBusy(false);
+
+        if (res.ok && res.success) {
             startTrip();
         } else {
-            setPinError(true);
+            setPinError(res.message || 'Invalid 4-digit PIN. Verify with the passenger.');
         }
     };
 
     const handleDriverArrived = async () => {
         if (!checkDriverAuth()) return;
-        await apiService.updateStatus('ARRIVED_AT_PICKUP');
-        driverArrived();
+        setBusy(true);
+        const res = await apiService.updateStatus('ARRIVED_AT_PICKUP');
+        setBusy(false);
+        if (res.ok) driverArrived();
     };
 
     const handleCompleteTrip = async () => {
         if (!checkDriverAuth()) return;
-        await apiService.updateStatus('COMPLETED');
-        completeTrip();
+        setBusy(true);
+        const res = await apiService.updateStatus('COMPLETED');
+        setBusy(false);
+        if (res.ok) completeTrip();
     };
 
     return (
@@ -95,53 +114,41 @@ export default function DriverTripPanel() {
                         {status === 'IN_TRIP' && 'Step 3: En Route to Destination'}
                     </h3>
                 </div>
-
-                {/* Step Simulation Trigger */}
-                <button
-                    onClick={tickRiderPosition}
-                    className="flex items-center gap-1 px-2.5 py-1 bg-zinc-900 text-white rounded font-mono text-[10px] uppercase font-bold hover:bg-black transition-colors"
-                    title="Advance driver position step"
-                >
-                    <Play className="w-3 h-3 text-emerald-400 fill-emerald-400" />
-                    <span>Step Driver</span>
-                </button>
             </div>
 
-            {/* Passenger Profile Strip */}
+            {/* Real Passenger Profile Strip */}
             <div className="bg-zinc-50 border border-zinc-200 rounded-lg p-3 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-full bg-black text-white font-mono font-bold flex items-center justify-center text-sm border border-black">
-                        CK
+                        {initials || 'UP'}
                     </div>
                     <div>
                         <div className="font-bold text-sm text-black flex items-center gap-1.5">
-                            <span>Chidi Kalu</span>
-                            <span className="text-xs text-amber-500 font-mono">★ 4.98</span>
+                            <span>{passengerName}</span>
+                            <span className="text-xs text-amber-500 font-mono">★ {passengerRating}</span>
                         </div>
-                        <div className="text-[11px] font-mono text-zinc-500">Passenger</div>
+                        <div className="text-[11px] font-mono text-zinc-500">Verified Passenger</div>
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                    <button
-                        onClick={() => {
-                            if (!checkDriverAuth()) return;
-                            alert('Calling Passenger...');
-                        }}
-                        className="p-2 rounded bg-black text-white hover:bg-zinc-800 transition-colors"
-                    >
-                        <Phone className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                        onClick={() => {
-                            if (!checkDriverAuth()) return;
-                            alert('Messaging Passenger...');
-                        }}
-                        className="p-2 rounded bg-zinc-200 text-black hover:bg-zinc-300 transition-colors"
-                    >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                    </button>
-                </div>
+                {passengerPhone && !passengerPhone.startsWith('google_') && (
+                    <div className="flex items-center gap-2">
+                        <a
+                            href={`tel:${passengerPhone}`}
+                            className="p-2 rounded bg-black text-white hover:bg-zinc-800 transition-colors"
+                            title={`Call ${passengerName}`}
+                        >
+                            <Phone className="w-3.5 h-3.5" />
+                        </a>
+                        <a
+                            href={`sms:${passengerPhone}`}
+                            className="p-2 rounded bg-zinc-200 text-black hover:bg-zinc-300 transition-colors"
+                            title={`SMS ${passengerName}`}
+                        >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                        </a>
+                    </div>
+                )}
             </div>
 
             {/* Target Address Card */}
@@ -170,10 +177,11 @@ export default function DriverTripPanel() {
             {status === 'ACCEPTED' && (
                 <button
                     onClick={handleDriverArrived}
-                    className="w-full py-3.5 bg-black hover:bg-zinc-800 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-lg flex items-center justify-center gap-2 shadow-lg transition-all border border-black"
+                    disabled={busy}
+                    className="w-full py-3.5 bg-black hover:bg-zinc-800 disabled:opacity-50 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-lg flex items-center justify-center gap-2 shadow-lg transition-all border border-black"
                 >
                     <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                    I HAVE ARRIVED AT PICKUP
+                    {busy ? 'UPDATING...' : 'I HAVE ARRIVED AT PICKUP'}
                 </button>
             )}
 
@@ -184,37 +192,37 @@ export default function DriverTripPanel() {
                             <Key className="w-4 h-4 text-zinc-400 absolute left-3 top-3" />
                             <input
                                 type="text"
+                                inputMode="numeric"
                                 maxLength={4}
-                                placeholder="Enter 4-digit PIN (e.g. 4892)"
+                                placeholder="Enter passenger 4-digit PIN"
                                 value={enteredPin}
-                                onChange={(e) => setEnteredPin(e.target.value)}
-                                className={`w-full pl-9 pr-3 py-2.5 bg-zinc-50 border rounded-lg font-mono text-sm tracking-widest focus:outline-none focus:border-black ${pinError ? 'border-red-500' : 'border-zinc-300'
-                                    }`}
+                                onChange={(e) => setEnteredPin(e.target.value.replace(/\D/g, ''))}
+                                className={`w-full pl-9 pr-3 py-2.5 bg-zinc-50 border rounded-lg font-mono text-sm tracking-widest focus:outline-none focus:border-black ${
+                                    pinError ? 'border-red-500' : 'border-zinc-300'
+                                }`}
                             />
                         </div>
                         <button
                             onClick={handleVerifyPinAndStart}
-                            className="py-2.5 px-5 bg-black hover:bg-zinc-800 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-lg flex items-center gap-1.5 shadow-md border border-black"
+                            disabled={busy}
+                            className="py-2.5 px-5 bg-black hover:bg-zinc-800 disabled:opacity-50 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-lg flex items-center gap-1.5 shadow-md border border-black"
                         >
-                            <span>START TRIP</span>
+                            <span>{busy ? '...' : 'START TRIP'}</span>
                             <ArrowRight className="w-4 h-4" />
                         </button>
                     </div>
-                    {pinError && (
-                        <p className="text-[10px] font-mono text-red-600">
-                            Invalid PIN! Match passenger screen code ({pinCode}).
-                        </p>
-                    )}
+                    {pinError && <p className="text-[11px] font-mono text-red-600">{pinError}</p>}
                 </div>
             )}
 
             {status === 'IN_TRIP' && (
                 <button
                     onClick={handleCompleteTrip}
-                    className="w-full py-3.5 bg-black hover:bg-zinc-800 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-lg flex items-center justify-center gap-2 shadow-lg transition-all border border-black"
+                    disabled={busy}
+                    className="w-full py-3.5 bg-black hover:bg-zinc-800 disabled:opacity-50 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-lg flex items-center justify-center gap-2 shadow-lg transition-all border border-black"
                 >
                     <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                    COMPLETE TRIP & COLLECT FARE
+                    {busy ? 'SETTLING FARE...' : 'COMPLETE TRIP & SETTLE FARE'}
                 </button>
             )}
         </div>

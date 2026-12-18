@@ -1,26 +1,108 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRideStore } from '@/store/useRideStore';
+import { useAuthStore } from '@/store/useAuthStore';
+import { buildSecureHeaders } from '@/lib/csrfClient';
 import MapEngine from '@/components/Map/MapEngine';
 import DispatchModal from './DispatchModal';
 import DriverTripPanel from './DriverTripPanel';
 import EarningsWidget from './EarningsWidget';
 import TripCompletedModal from '@/components/User/TripCompletedModal';
+import { ShieldCheck, AlertTriangle, X } from 'lucide-react';
 
 export default function RiderDashboard() {
-    const { status, ratingModalOpen, driverIsOnline, tickRiderPosition, simSpeed } = useRideStore();
+    const { status, ratingModalOpen, driverIsOnline, syncFromBroadcast } = useRideStore();
+    const { isAuthenticated, currentUser } = useAuthStore();
 
-    // Automatic driver movement simulation loop when trip is active
+    const [kycStatus, setKycStatus] = useState<string | null>(null);
+    const [showKycModal, setShowKycModal] = useState(false);
+    const [licenseNumber, setLicenseNumber] = useState('');
+    const [ninNumber, setNinNumber] = useState('');
+    const [kycCity, setKycCity] = useState<'Lagos' | 'Abuja'>('Lagos');
+    const [kycSaving, setKycSaving] = useState(false);
+    const [kycMsg, setKycMsg] = useState<string | null>(null);
+
+    // Load driver KYC profile from MongoDB
     useEffect(() => {
-        if (status === 'ACCEPTED' || status === 'IN_TRIP') {
-            const intervalTime = Math.max(300, 1000 / simSpeed);
-            const timer = setInterval(() => {
-                tickRiderPosition();
-            }, intervalTime);
-            return () => clearInterval(timer);
+        if (!isAuthenticated || currentUser?.role !== 'driver') return;
+        fetch('/api/driver/profile', { credentials: 'include' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (data?.success && data.profile) {
+                    setKycStatus(data.profile.kycStatus);
+                    if (data.profile.licenseNumber) setLicenseNumber(data.profile.licenseNumber);
+                    if (data.profile.ninNumber) setNinNumber(data.profile.ninNumber);
+                    if (data.profile.city === 'Abuja' || data.profile.city === 'Lagos') {
+                        setKycCity(data.profile.city);
+                    }
+                }
+            })
+            .catch(() => {});
+    }, [isAuthenticated, currentUser?.role]);
+
+    // Stream real device GPS coordinates to backend 2dsphere index when online
+    useEffect(() => {
+        if (!isAuthenticated || !driverIsOnline || typeof navigator === 'undefined' || !navigator.geolocation) {
+            return;
         }
-    }, [status, tickRiderPosition, simSpeed]);
+
+        let lastSentAt = 0;
+        const watchId = navigator.geolocation.watchPosition(
+            async (pos) => {
+                const { latitude: lat, longitude: lng } = pos.coords;
+                syncFromBroadcast({ driverLocation: { lat, lng } });
+
+                const now = Date.now();
+                if (now - lastSentAt < 5000) return; // Throttle network updates to every 5s
+                lastSentAt = now;
+
+                try {
+                    const headers = await buildSecureHeaders();
+                    await fetch('/api/driver/location', {
+                        method: 'POST',
+                        headers,
+                        credentials: 'include',
+                        body: JSON.stringify({ lat, lng }),
+                    });
+                } catch {
+                    // Ignore transient GPS upload errors
+                }
+            },
+            () => {
+                // User denied GPS or unavailable
+            },
+            { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+        );
+
+        return () => navigator.geolocation.clearWatch(watchId);
+    }, [isAuthenticated, driverIsOnline, syncFromBroadcast]);
+
+    const handleKycSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setKycSaving(true);
+        setKycMsg(null);
+        try {
+            const headers = await buildSecureHeaders();
+            const res = await fetch('/api/driver/profile', {
+                method: 'PATCH',
+                headers,
+                credentials: 'include',
+                body: JSON.stringify({ licenseNumber, ninNumber, city: kycCity }),
+            });
+            const data = await res.json();
+            if (res.ok && data.success) {
+                setKycMsg('KYC documents submitted. Pending admin approval.');
+                setTimeout(() => setShowKycModal(false), 1200);
+            } else {
+                setKycMsg(data.message || 'Unable to save KYC details.');
+            }
+        } catch {
+            setKycMsg('Network error saving KYC details.');
+        } finally {
+            setKycSaving(false);
+        }
+    };
 
     return (
         <div className="relative w-full h-full flex flex-col flex-1 bg-zinc-100 overflow-hidden">
@@ -29,18 +111,32 @@ export default function RiderDashboard() {
                 <MapEngine interactive={true} />
             </div>
 
-            {/* Floating Driver Status Banner */}
-            <div className="absolute top-16 left-4 right-4 z-10 pointer-events-none flex justify-center">
+            {/* Floating Driver Status & KYC Banner */}
+            <div className="absolute top-16 left-4 right-4 z-10 pointer-events-none flex flex-col items-center gap-2">
                 <div className="bg-black/90 backdrop-blur text-white text-xs font-mono px-4 py-2 rounded-full border border-zinc-700 shadow-xl flex items-center gap-2 pointer-events-auto">
                     <span
-                        className={`w-2.5 h-2.5 rounded-full ${driverIsOnline ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-500'
-                            }`}
+                        className={`w-2.5 h-2.5 rounded-full ${
+                            driverIsOnline ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-500'
+                        }`}
                     />
                     <span>DRIVER CONSOLE:</span>
                     <span className="font-bold">
-                        {driverIsOnline ? 'ONLINE & READY FOR DISPATCH' : 'OFFLINE'}
+                        {driverIsOnline ? 'ONLINE & LIVE GPS ACTIVE' : 'OFFLINE'}
                     </span>
                 </div>
+
+                {kycStatus && kycStatus !== 'APPROVED' && (
+                    <div className="bg-amber-950/95 text-amber-200 text-xs px-4 py-2 rounded-xl border border-amber-700 shadow-lg flex items-center gap-3 pointer-events-auto">
+                        <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                        <span>KYC Status: <strong>{kycStatus}</strong> — Admin approval required for live trips.</span>
+                        <button
+                            onClick={() => setShowKycModal(true)}
+                            className="px-2.5 py-1 bg-amber-400 text-black font-bold rounded-lg text-[11px] hover:bg-amber-300 transition"
+                        >
+                            Complete KYC
+                        </button>
+                    </div>
+                )}
             </div>
 
             {/* Bottom Drawer Options */}
@@ -56,6 +152,81 @@ export default function RiderDashboard() {
 
             {/* Ride Completed Notification & Summary Modal */}
             {ratingModalOpen && <TripCompletedModal />}
+
+            {/* Driver KYC Submission Modal */}
+            {showKycModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+                    <form
+                        onSubmit={handleKycSubmit}
+                        className="w-full max-w-md bg-white text-black rounded-2xl shadow-2xl p-6 space-y-4 border border-zinc-200"
+                    >
+                        <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+                            <div className="flex items-center gap-2">
+                                <ShieldCheck className="w-5 h-5 text-black" />
+                                <h3 className="font-bold text-sm">Partner Driver KYC Verification</h3>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowKycModal(false)}
+                                className="p-1 text-zinc-400 hover:text-black rounded-full"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        {kycMsg && (
+                            <div className="p-2.5 bg-zinc-100 border border-zinc-200 rounded-xl text-xs font-medium">
+                                {kycMsg}
+                            </div>
+                        )}
+
+                        <div className="space-y-1">
+                            <label className="text-xs font-bold text-zinc-700">Operating City</label>
+                            <select
+                                value={kycCity}
+                                onChange={(e) => setKycCity(e.target.value as 'Lagos' | 'Abuja')}
+                                className="w-full bg-zinc-100 border border-zinc-200 p-2.5 rounded-xl text-xs"
+                            >
+                                <option value="Lagos">Lagos</option>
+                                <option value="Abuja">Abuja FCT</option>
+                            </select>
+                        </div>
+
+                        <div className="space-y-1">
+                            <label className="text-xs font-bold text-zinc-700">Driver&apos;s License Number</label>
+                            <input
+                                type="text"
+                                value={licenseNumber}
+                                onChange={(e) => setLicenseNumber(e.target.value)}
+                                placeholder="e.g. FKJ-12345AA67"
+                                className="w-full bg-zinc-100 border border-zinc-200 p-2.5 rounded-xl text-xs"
+                                required
+                            />
+                        </div>
+
+                        <div className="space-y-1">
+                            <label className="text-xs font-bold text-zinc-700">National Identification Number (NIN)</label>
+                            <input
+                                type="text"
+                                value={ninNumber}
+                                onChange={(e) => setNinNumber(e.target.value)}
+                                placeholder="11-digit NIN"
+                                maxLength={11}
+                                className="w-full bg-zinc-100 border border-zinc-200 p-2.5 rounded-xl text-xs"
+                                required
+                            />
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={kycSaving}
+                            className="w-full py-3 bg-black text-white font-bold text-xs rounded-xl hover:bg-zinc-800 transition"
+                        >
+                            {kycSaving ? 'Submitting...' : 'Submit for Admin Approval'}
+                        </button>
+                    </form>
+                </div>
+            )}
         </div>
     );
 }

@@ -2,8 +2,14 @@ import { NextResponse } from 'next/server';
 import { clearAuthCookie, getAuthSessionFromRequest } from '@/lib/auth';
 import { connectToDatabase } from '@/lib/mongodb';
 import { SessionModel } from '@/models/Session';
+import { verifyCsrfRequest } from '@/lib/csrf';
 
-export async function POST() {
+export async function POST(request: Request) {
+    const csrfOk = await verifyCsrfRequest(request);
+    if (!csrfOk) {
+        return NextResponse.json({ success: false, message: 'Invalid CSRF token' }, { status: 403 });
+    }
+
     try {
         const sessionPayload = await getAuthSessionFromRequest();
 
@@ -11,7 +17,7 @@ export async function POST() {
             const conn = await connectToDatabase();
             if (conn) {
                 await SessionModel.updateOne(
-                    { sessionId: sessionPayload.sessionId },
+                    { sessionId: sessionPayload.sessionId, userId: sessionPayload.userId },
                     { $set: { isActive: false } }
                 );
             }
@@ -23,7 +29,7 @@ export async function POST() {
             success: true,
             message: 'Logged out successfully',
         });
-    } catch (error: any) {
+    } catch {
         await clearAuthCookie();
         return NextResponse.json({
             success: true,

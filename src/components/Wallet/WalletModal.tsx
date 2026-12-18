@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useWalletStore } from '@/store/useWalletStore';
 import { useAuthStore } from '@/store/useAuthStore';
-import { Wallet, X, CreditCard, ArrowDownRight, ArrowUpRight, Plus, CheckCircle2, ShieldCheck, AlertCircle } from 'lucide-react';
+import { Wallet, X, CreditCard, ArrowDownRight, ArrowUpRight, CheckCircle2, ShieldCheck, AlertCircle } from 'lucide-react';
 
 declare global {
     interface Window {
@@ -12,14 +12,21 @@ declare global {
 }
 
 export default function WalletModal() {
-    const { balance, currency, transactions, isWalletModalOpen, setWalletModalOpen, addFunds } = useWalletStore();
+    const {
+        balance,
+        transactions,
+        isWalletModalOpen,
+        setWalletModalOpen,
+        verifyPaystackTopUp,
+        fetchWallet,
+    } = useWalletStore();
     const { currentUser } = useAuthStore();
     const [amount, setAmount] = useState<number>(5000);
     const [customAmount, setCustomAmount] = useState<string>('');
     const [isProcessing, setIsProcessing] = useState<boolean>(false);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
+    const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-    // Load Paystack Inline script dynamically
     useEffect(() => {
         if (typeof window !== 'undefined' && !window.PaystackPop) {
             const script = document.createElement('script');
@@ -29,73 +36,87 @@ export default function WalletModal() {
         }
     }, []);
 
+    useEffect(() => {
+        if (isWalletModalOpen) {
+            void fetchWallet();
+            setErrorMessage(null);
+            setSuccessMessage(null);
+        }
+    }, [isWalletModalOpen, fetchWallet]);
+
     if (!isWalletModalOpen) return null;
 
     const selectedAmount = customAmount ? parseFloat(customAmount) || 0 : amount;
 
     const handlePaystackTopUp = () => {
-        if (selectedAmount <= 0) return;
-        setIsProcessing(true);
+        if (selectedAmount < 500) {
+            setErrorMessage('Minimum top-up amount is ₦500.');
+            return;
+        }
+        setErrorMessage(null);
+        setSuccessMessage(null);
 
         const publicKey = process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY || '';
-        const isRealKey = publicKey.startsWith('pk_test_') || publicKey.startsWith('pk_live_');
-        const isPlaceholder = publicKey.includes('demo') || publicKey === 'pk_test_ube_demo_key_12345';
+        const isValidKey =
+            (publicKey.startsWith('pk_test_') || publicKey.startsWith('pk_live_')) &&
+            !publicKey.includes('demo') &&
+            !publicKey.includes('<');
 
-        const reference = `ube_topup_${Date.now()}`;
-        const email = currentUser?.email || currentUser?.phone || 'rider@ube-app.com';
-
-        if (window.PaystackPop && isRealKey && !isPlaceholder) {
-            try {
-                const handler = window.PaystackPop.setup({
-                    key: publicKey,
-                    email,
-                    amount: Math.round(selectedAmount * 100), // Amount in Kobo
-                    currency: 'NGN',
-                    ref: reference,
-                    metadata: {
-                        custom_fields: [
-                            {
-                                display_name: 'Passenger Name',
-                                variable_name: 'passenger_name',
-                                value: currentUser?.name || 'Ube Passenger',
-                            },
-                        ],
-                    },
-                    callback: (response: any) => {
-                        setIsProcessing(false);
-                        addFunds(selectedAmount, response.reference || reference, 'Paystack Card Top-Up');
-                        setSuccessMessage(`Successfully added ₦${selectedAmount.toLocaleString()} to your UBE Wallet!`);
-                        setTimeout(() => setSuccessMessage(null), 4000);
-                    },
-                    onClose: () => {
-                        setIsProcessing(false);
-                    },
-                });
-                handler.openIframe();
-            } catch (err) {
-                console.error('Paystack error, executing fallback top-up', err);
-                simulateTopUp();
-            }
-        } else {
-            // Fallback demo simulation for offline/test environments
-            simulateTopUp();
+        if (!window.PaystackPop || !isValidKey) {
+            setErrorMessage('Paystack payment gateway is not configured for this environment.');
+            return;
         }
-    };
 
-    const simulateTopUp = () => {
-        setTimeout(() => {
+        if (!currentUser?.email) {
+            setErrorMessage('Please sign in to fund your Ube Wallet.');
+            return;
+        }
+
+        setIsProcessing(true);
+        const reference = `ube_topup_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+
+        try {
+            const handler = window.PaystackPop.setup({
+                key: publicKey,
+                email: currentUser.email,
+                amount: Math.round(selectedAmount * 100),
+                currency: 'NGN',
+                ref: reference,
+                metadata: {
+                    custom_fields: [
+                        {
+                            display_name: 'Passenger Name',
+                            variable_name: 'passenger_name',
+                            value: currentUser.name,
+                        },
+                    ],
+                },
+                callback: async (response: any) => {
+                    const verifyRes = await verifyPaystackTopUp(response.reference || reference);
+                    setIsProcessing(false);
+                    if (verifyRes.success) {
+                        setSuccessMessage(
+                            verifyRes.message ||
+                                `Successfully added ₦${selectedAmount.toLocaleString()} to your Ube Wallet!`
+                        );
+                    } else {
+                        setErrorMessage(verifyRes.message || 'Server payment verification failed.');
+                    }
+                },
+                onClose: () => {
+                    setIsProcessing(false);
+                },
+            });
+            handler.openIframe();
+        } catch {
             setIsProcessing(false);
-            const ref = `ube_paystack_test_${Date.now()}`;
-            addFunds(selectedAmount, ref, 'Paystack Test Top-Up');
-            setSuccessMessage(`Successfully added ₦${selectedAmount.toLocaleString()} to your UBE Wallet!`);
-            setTimeout(() => setSuccessMessage(null), 4000);
-        }, 1000);
+            setErrorMessage('Unable to launch Paystack checkout. Please try again.');
+        }
     };
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
             <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-md overflow-hidden text-white shadow-2xl flex flex-col max-h-[90vh]">
-                {/* Header */}
                 <div className="p-4 border-b border-zinc-900 flex items-center justify-between bg-zinc-900/40">
                     <div className="flex items-center gap-2">
                         <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center">
@@ -103,7 +124,7 @@ export default function WalletModal() {
                         </div>
                         <div>
                             <h2 className="text-sm font-bold tracking-tight">UBE Wallet & Payments</h2>
-                            <p className="text-[11px] text-zinc-400">Powered by Paystack Payments</p>
+                            <p className="text-[11px] text-zinc-400">Server-Verified Paystack Ledger</p>
                         </div>
                     </div>
                     <button
@@ -114,17 +135,21 @@ export default function WalletModal() {
                     </button>
                 </div>
 
-                {/* Body Content */}
                 <div className="p-5 overflow-y-auto space-y-5 flex-1">
-                    {/* Success Alert */}
                     {successMessage && (
-                        <div className="p-3 bg-emerald-950/80 border border-emerald-700/60 rounded-xl text-emerald-300 text-xs flex items-center gap-2 animate-in slide-in-from-top-2">
+                        <div className="p-3 bg-emerald-950/80 border border-emerald-700/60 rounded-xl text-emerald-300 text-xs flex items-center gap-2">
                             <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
                             <span>{successMessage}</span>
                         </div>
                     )}
 
-                    {/* Balance Card */}
+                    {errorMessage && (
+                        <div className="p-3 bg-red-950/80 border border-red-700/60 rounded-xl text-red-300 text-xs flex items-center gap-2">
+                            <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+                            <span>{errorMessage}</span>
+                        </div>
+                    )}
+
                     <div className="bg-gradient-to-br from-zinc-900 to-black p-5 rounded-2xl border border-zinc-800 relative overflow-hidden">
                         <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
                             <ShieldCheck className="w-24 h-24 text-white" />
@@ -137,11 +162,10 @@ export default function WalletModal() {
                         </div>
                         <div className="mt-3 flex items-center gap-2 text-[11px] text-emerald-400">
                             <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>Secure & Instant Ride Checkout</span>
+                            <span>Backed by Immutable Server Ledger</span>
                         </div>
                     </div>
 
-                    {/* Top-up Options */}
                     <div>
                         <label className="text-xs font-semibold text-zinc-300 mb-2 block">
                             Top-Up Amount (NGN)
@@ -155,10 +179,11 @@ export default function WalletModal() {
                                         setAmount(preset);
                                         setCustomAmount('');
                                     }}
-                                    className={`py-2 px-3 rounded-xl border text-xs font-mono font-bold transition ${amount === preset && !customAmount
-                                        ? 'bg-white text-black border-white'
-                                        : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
-                                        }`}
+                                    className={`py-2 px-3 rounded-xl border text-xs font-mono font-bold transition ${
+                                        amount === preset && !customAmount
+                                            ? 'bg-white text-black border-white'
+                                            : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
+                                    }`}
                                 >
                                     ₦{preset.toLocaleString()}
                                 </button>
@@ -171,29 +196,21 @@ export default function WalletModal() {
                             </span>
                             <input
                                 type="number"
-                                placeholder="Custom amount"
+                                min={500}
+                                placeholder="Custom amount (min ₦500)"
                                 value={customAmount}
                                 onChange={(e) => setCustomAmount(e.target.value)}
-                                onFocus={(e) => {
-                                    e.target.dataset.placeholder = e.target.placeholder;
-                                    e.target.placeholder = '';
-                                }}
-                                onBlur={(e) => {
-                                    if (e.target.dataset.placeholder) {
-                                        e.target.placeholder = e.target.dataset.placeholder;
-                                    }
-                                }}
                                 className="w-full bg-zinc-900 border border-zinc-800 rounded-xl py-2.5 pl-7 pr-3 text-xs text-white font-mono focus:outline-none focus:border-white transition"
                             />
                         </div>
 
                         <button
                             onClick={handlePaystackTopUp}
-                            disabled={isProcessing || selectedAmount <= 0}
+                            disabled={isProcessing || selectedAmount < 500}
                             className="w-full mt-3 py-3 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 transition"
                         >
                             {isProcessing ? (
-                                <span>Connecting to Paystack...</span>
+                                <span>Verifying with Paystack...</span>
                             ) : (
                                 <>
                                     <CreditCard className="w-4 h-4" />
@@ -203,24 +220,24 @@ export default function WalletModal() {
                         </button>
                     </div>
 
-                    {/* Recent Transactions */}
                     <div>
                         <h3 className="text-xs font-semibold text-zinc-400 mb-2">Recent Transactions</h3>
                         <div className="space-y-2">
                             {transactions.length === 0 ? (
-                                <p className="text-xs text-zinc-500 italic py-2">No transactions yet.</p>
+                                <p className="text-xs text-zinc-500 italic py-2">No transactions recorded yet.</p>
                             ) : (
-                                transactions.slice(0, 5).map((tx) => (
+                                transactions.slice(0, 8).map((tx) => (
                                     <div
                                         key={tx.id}
                                         className="p-3 bg-zinc-900/60 border border-zinc-900 rounded-xl flex items-center justify-between"
                                     >
-                                        <div className="flex items-center gap-2.5">
+                                        <div className="flex items-center gap-2.5 min-w-0">
                                             <div
-                                                className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${tx.type === 'CREDIT'
-                                                    ? 'bg-emerald-950 text-emerald-400'
-                                                    : 'bg-zinc-800 text-zinc-300'
-                                                    }`}
+                                                className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
+                                                    tx.type === 'CREDIT'
+                                                        ? 'bg-emerald-950 text-emerald-400'
+                                                        : 'bg-zinc-800 text-zinc-300'
+                                                }`}
                                             >
                                                 {tx.type === 'CREDIT' ? (
                                                     <ArrowDownRight className="w-4 h-4" />
@@ -228,16 +245,17 @@ export default function WalletModal() {
                                                     <ArrowUpRight className="w-4 h-4" />
                                                 )}
                                             </div>
-                                            <div>
-                                                <div className="text-xs font-medium text-white">
+                                            <div className="min-w-0">
+                                                <div className="text-xs font-medium text-white truncate">
                                                     {tx.description}
                                                 </div>
                                                 <div className="text-[10px] text-zinc-500">{tx.date}</div>
                                             </div>
                                         </div>
                                         <div
-                                            className={`text-xs font-mono font-bold ${tx.type === 'CREDIT' ? 'text-emerald-400' : 'text-zinc-300'
-                                                }`}
+                                            className={`text-xs font-mono font-bold shrink-0 ml-2 ${
+                                                tx.type === 'CREDIT' ? 'text-emerald-400' : 'text-zinc-300'
+                                            }`}
                                         >
                                             {tx.type === 'CREDIT' ? '+' : '-'}₦
                                             {tx.amount.toLocaleString()}
@@ -249,7 +267,6 @@ export default function WalletModal() {
                     </div>
                 </div>
 
-                {/* Footer Security Note */}
                 <div className="p-3 bg-zinc-900/60 border-t border-zinc-900 text-center">
                     <span className="text-[10px] text-zinc-500 font-mono flex items-center justify-center gap-1">
                         <ShieldCheck className="w-3 h-3 text-emerald-500" />

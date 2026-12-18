@@ -1,4 +1,5 @@
 export type UserRoleType = 'passenger' | 'driver';
+export type AccountRole = 'passenger' | 'driver' | 'admin';
 
 export interface VehicleInfo {
     make: string;
@@ -13,20 +14,29 @@ export interface UserProfile {
     name: string;
     email: string;
     phone: string;
-    role: UserRoleType;
+    role: AccountRole;
     avatar: string;
     rating: number;
     totalTrips: number;
     isVerified: boolean;
+    driverStatus?: 'NONE' | 'PENDING' | 'APPROVED' | 'SUSPENDED';
+    walletBalance?: number;
     createdAt: string;
-    vehicle?: VehicleInfo; // Present if role === 'driver'
-    earnings?: number;     // Present if role === 'driver'
+    vehicle?: VehicleInfo;
+    earnings?: number;
 }
 
 export interface AuthSession {
     user: UserProfile;
-    token: string;
     expiresAt: string;
+}
+
+export interface LoginAlert {
+    isNewDevice: boolean;
+    deviceName: string;
+    ipAddress: string;
+    timestamp: string;
+    message: string;
 }
 
 export interface LoginPayload {

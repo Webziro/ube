@@ -5,34 +5,40 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRideStore } from '@/store/useRideStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useWalletStore } from '@/store/useWalletStore';
 import { apiService } from '@/services/api';
 import ProfileMenu from '@/components/Auth/ProfileMenu';
 import AuthModal from '@/components/Auth/AuthModal';
+import SessionSecurityModal from '@/components/Auth/SessionSecurityModal';
 import WalletModal from '@/components/Wallet/WalletModal';
-import { Car, Globe, HelpCircle, ClipboardList, ChevronDown } from 'lucide-react';
+import { Car, Globe, HelpCircle, ClipboardList, ChevronDown, Shield, X } from 'lucide-react';
 
 export default function Header() {
     const router = useRouter();
     const { activeRole, setRole, resetState } = useRideStore();
-    const { isAuthenticated, setAuthModalOpen } = useAuthStore();
+    const { isAuthenticated, currentUser, loginAlert, dismissLoginAlert, setAuthModalOpen, checkSession } =
+        useAuthStore();
     const [mounted, setMounted] = useState(false);
+    const [securityModalOpen, setSecurityModalOpen] = useState(false);
 
     useEffect(() => {
         setMounted(true);
-        const { isAuthenticated } = useAuthStore.getState();
-        if (!isAuthenticated) {
-            fetch('/api/rides/active', { method: 'DELETE' }).catch(() => { });
-            useRideStore.getState().resetState();
-        }
-        apiService.initRealtimeGateway();
-    }, []);
+        checkSession().then(() => {
+            const { isAuthenticated: authed } = useAuthStore.getState();
+            if (authed) {
+                void useWalletStore.getState().fetchWallet();
+                apiService.initRealtimeGateway();
+            } else {
+                useRideStore.getState().resetState();
+            }
+        });
+    }, [checkSession]);
 
     return (
         <>
             <header className="fixed top-0 left-0 right-0 z-30 h-16 bg-white text-black px-4 lg:px-8 flex items-center justify-between border-b border-zinc-200 shadow-sm font-sans">
                 {/* LEFT: Ube Brand & Standard Navigation Links */}
                 <div className="flex items-center gap-8 h-full">
-                    {/* Brand Logo */}
                     <Link
                         href="/"
                         onClick={() => {
@@ -45,7 +51,6 @@ export default function Header() {
                         Ube
                     </Link>
 
-                    {/* Navbar Links for Unauthenticated vs Authenticated */}
                     {!isAuthenticated ? (
                         <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-zinc-800">
                             {activeRole !== 'driver' && (
@@ -68,9 +73,17 @@ export default function Header() {
                             </div>
                         </nav>
                     ) : (
-                        /* Authenticated Active Tabs - Isolated per user role */
                         <nav className="flex items-center gap-6 h-full">
-                            {(useAuthStore.getState().currentUser?.role === 'driver' || activeRole === 'driver') ? (
+                            {currentUser?.role === 'admin' && (
+                                <Link
+                                    href="/admin"
+                                    className="flex items-center gap-2 h-full border-b-2 border-black font-bold text-sm text-black px-1"
+                                >
+                                    <Shield className="w-4 h-4" />
+                                    <span>Admin Ops</span>
+                                </Link>
+                            )}
+                            {currentUser?.role === 'driver' || activeRole === 'driver' ? (
                                 <button
                                     onClick={() => {
                                         setRole('driver');
@@ -96,23 +109,20 @@ export default function Header() {
                     )}
                 </div>
 
-                {/* RIGHT: EN, Help, Activity & Auth Profile */}
+                {/* RIGHT: EN, Help, Activity, Security & Auth Profile */}
                 <div className="flex items-center gap-3">
                     {!isAuthenticated ? (
                         <>
-                            {/* Language Selector */}
                             <button className="hidden sm:flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-800 hover:bg-zinc-100 rounded-full transition">
                                 <Globe className="w-4 h-4 text-zinc-500" />
                                 <span>EN</span>
                             </button>
 
-                            {/* Help Link */}
                             <button className="hidden sm:flex items-center gap-1 px-3 py-2 text-xs font-semibold text-zinc-800 hover:bg-zinc-100 rounded-full transition">
                                 <HelpCircle className="w-4 h-4 text-zinc-500" />
                                 <span>Help</span>
                             </button>
 
-                            {/* Log in Button */}
                             <button
                                 onClick={() => setAuthModalOpen(true, 'login', 'passenger')}
                                 className="px-4 py-2 text-xs font-semibold text-black hover:bg-zinc-100 rounded-full transition-colors"
@@ -120,7 +130,6 @@ export default function Header() {
                                 Log in
                             </button>
 
-                            {/* Sign up Button */}
                             <button
                                 onClick={() => setAuthModalOpen(true, 'register', 'passenger')}
                                 className="px-4 py-2 text-xs font-bold bg-black text-white hover:bg-zinc-800 rounded-full transition-colors shadow-sm"
@@ -129,9 +138,16 @@ export default function Header() {
                             </button>
                         </>
                     ) : (
-                        /* Authenticated Right Actions (Matching Screenshot 1) */
-                        <div className="flex items-center gap-3">
-                            {/* Activity Pill Button (Matching Screenshot 1 top-right) */}
+                        <div className="flex items-center gap-2.5">
+                            <button
+                                onClick={() => setSecurityModalOpen(true)}
+                                className="hidden sm:flex items-center gap-1.5 bg-zinc-100 hover:bg-zinc-200 text-black px-3.5 py-2 rounded-full text-xs font-bold transition-all"
+                                title="Active Devices & Security"
+                            >
+                                <Shield className="w-3.5 h-3.5 text-black" />
+                                <span>Devices</span>
+                            </button>
+
                             <Link
                                 href={activeRole === 'driver' ? '/driver/history' : '/rider/history'}
                                 className="flex items-center gap-1.5 bg-zinc-100 hover:bg-zinc-200 text-black px-4 py-2 rounded-full text-xs font-bold transition-all"
@@ -140,15 +156,39 @@ export default function Header() {
                                 <span>Activity</span>
                             </Link>
 
-                            {/* Profile Dropdown Menu */}
                             {mounted && <ProfileMenu />}
                         </div>
                     )}
                 </div>
             </header>
 
-            {/* Global Modals */}
+            {loginAlert && (
+                <div className="fixed top-20 right-4 z-40 max-w-sm bg-black text-white p-4 rounded-2xl shadow-2xl border border-zinc-800 flex items-start gap-3 font-sans">
+                    <Shield className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold">New Login Notification</p>
+                        <p className="text-[11px] text-zinc-300 mt-0.5">{loginAlert.message}</p>
+                        <button
+                            onClick={() => {
+                                dismissLoginAlert();
+                                setSecurityModalOpen(true);
+                            }}
+                            className="text-[11px] font-bold text-white underline mt-1.5"
+                        >
+                            Review active devices
+                        </button>
+                    </div>
+                    <button
+                        onClick={dismissLoginAlert}
+                        className="text-zinc-400 hover:text-white transition"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
+                </div>
+            )}
+
             <AuthModal />
+            <SessionSecurityModal open={securityModalOpen} onClose={() => setSecurityModalOpen(false)} />
             <WalletModal />
         </>
     );

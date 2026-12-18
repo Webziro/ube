@@ -8,11 +8,15 @@ export interface IUser {
     passwordHash: string;
     role: 'passenger' | 'driver' | 'admin';
     rating: number;
+    ratingCount?: number;
     totalTrips: number;
     isVerified: boolean;
+    isSuspended?: boolean;
+    driverStatus?: 'NONE' | 'PENDING' | 'APPROVED' | 'SUSPENDED';
+    walletBalance: number;
     avatarUrl?: string;
     failedLoginAttempts?: number;
-    lockoutUntil?: Date;
+    lockoutUntil?: Date | null;
     vehicle?: {
         make: string;
         model: string;
@@ -27,15 +31,23 @@ export interface IUser {
 
 const UserSchema = new Schema<IUser>(
     {
-        id: { type: String, required: true, unique: true },
+        id: { type: String, required: true, unique: true, index: true },
         fullName: { type: String, required: true },
         email: { type: String, required: true, unique: true, lowercase: true, trim: true },
         phone: { type: String, required: true, unique: true, trim: true },
         passwordHash: { type: String, required: true, select: false },
         role: { type: String, enum: ['passenger', 'driver', 'admin'], default: 'passenger' },
         rating: { type: Number, default: 5.0 },
+        ratingCount: { type: Number, default: 0 },
         totalTrips: { type: Number, default: 0 },
         isVerified: { type: Boolean, default: true },
+        isSuspended: { type: Boolean, default: false },
+        driverStatus: {
+            type: String,
+            enum: ['NONE', 'PENDING', 'APPROVED', 'SUSPENDED'],
+            default: 'NONE',
+        },
+        walletBalance: { type: Number, default: 0 },
         avatarUrl: { type: String },
         failedLoginAttempts: { type: Number, default: 0 },
         lockoutUntil: { type: Date, default: null },

@@ -1,85 +1,113 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Header from '@/components/Header';
 import { useAuthStore } from '@/store/useAuthStore';
-import { useRideStore } from '@/store/useRideStore';
-import {
-    History,
-    Car,
-    ArrowLeft,
-    DollarSign,
-    Star,
-    Award,
-    TrendingUp,
-    Calendar,
-    Download,
-    CheckCircle2,
-    Wallet,
-} from 'lucide-react';
+import { buildSecureHeaders } from '@/lib/csrfClient';
+import { History, ArrowLeft, Star, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
+
+interface DriverRide {
+    id: string;
+    pickup: { name: string };
+    dropoff: { name: string };
+    selectedTier: string;
+    status: string;
+    estimatedFare: number;
+    driverPayout?: number;
+    platformFee?: number;
+    distanceKm: number;
+    durationMins: number;
+    createdAt?: string;
+}
+
+interface PayoutItem {
+    id: string;
+    amount: number;
+    bankName: string;
+    accountNumber: string;
+    status: string;
+    createdAt: string;
+}
 
 export default function DriverHistoryPage() {
-    const { currentUser } = useAuthStore();
-    const { driverEarnings, driverCompletedTrips, lastReceipt, pickup, dropoff } = useRideStore();
+    const { currentUser, isAuthenticated } = useAuthStore();
+    const [rides, setRides] = useState<DriverRide[]>([]);
+    const [payouts, setPayouts] = useState<PayoutItem[]>([]);
+    const [availableEarnings, setAvailableEarnings] = useState(0);
+    const [loading, setLoading] = useState(true);
 
-    // Driver completed trip logs
-    const driverTrips = [
-        ...(lastReceipt
-            ? [
-                {
-                    id: 'DISPATCH-REQ-9941',
-                    date: 'Today, ' + lastReceipt.timestamp,
-                    passengerName: 'Alex Morgan (4.96 ★)',
-                    pickup: pickup.name,
-                    dropoff: dropoff.name,
-                    payout: lastReceipt.totalFare,
-                    status: 'COMPLETED',
-                    distanceKm: lastReceipt.distanceKm,
-                    durationMins: lastReceipt.durationMins,
-                    tip: 500,
-                },
-            ]
-            : []),
-        {
-            id: 'DISPATCH-REQ-8812',
-            date: 'Yesterday, 19:15',
-            passengerName: 'David Johnson (5.0 ★)',
-            pickup: 'Victoria Island, Lagos',
-            dropoff: 'Ikoyi Link Bridge, Lagos',
-            payout: 3800,
-            status: 'COMPLETED',
-            distanceKm: 5.4,
-            durationMins: 18,
-            tip: 0,
-        },
-        {
-            id: 'DISPATCH-REQ-7705',
-            date: '2 Sep 2026, 10:20',
-            passengerName: 'Grace Omotola (4.9 ★)',
-            pickup: 'Lekki Phase 1, Lagos',
-            dropoff: 'Eko Atlantic City, Lagos',
-            payout: 6200,
-            status: 'COMPLETED',
-            distanceKm: 8.2,
-            durationMins: 25,
-            tip: 1000,
-        },
-        {
-            id: 'DISPATCH-REQ-6601',
-            date: '28 Aug 2026, 22:30',
-            passengerName: 'Bisi Akande (5.0 ★)',
-            pickup: 'Murtala Muhammed Airport (LOS)',
-            dropoff: 'Banana Island, Ikoyi',
-            payout: 9500,
-            status: 'COMPLETED',
-            distanceKm: 24.1,
-            durationMins: 42,
-            tip: 1500,
-        },
-    ];
+    // Cashout form state
+    const [showCashout, setShowCashout] = useState(false);
+    const [amount, setAmount] = useState('');
+    const [bankName, setBankName] = useState('');
+    const [accountNumber, setAccountNumber] = useState('');
+    const [accountName, setAccountName] = useState('');
+    const [submitting, setSubmitting] = useState(false);
+    const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-    const totalPayout = driverEarnings || driverTrips.reduce((sum, item) => sum + item.payout + item.tip, 0);
+    const loadDriverData = async () => {
+        if (!isAuthenticated) {
+            setLoading(false);
+            return;
+        }
+        try {
+            const [histRes, payRes] = await Promise.all([
+                fetch('/api/rides/history', { credentials: 'include' }),
+                fetch('/api/driver/payouts', { credentials: 'include' }),
+            ]);
+            if (histRes.ok) {
+                const hData = await histRes.json();
+                setRides(hData.rides || []);
+            }
+            if (payRes.ok) {
+                const pData = await payRes.json();
+                setAvailableEarnings(pData.earnings || 0);
+                setPayouts(pData.payouts || []);
+            }
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        void loadDriverData();
+    }, [isAuthenticated]);
+
+    const handleCashout = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setSubmitting(true);
+        setFeedback(null);
+        try {
+            const headers = await buildSecureHeaders();
+            const res = await fetch('/api/driver/payouts', {
+                method: 'POST',
+                headers,
+                credentials: 'include',
+                body: JSON.stringify({
+                    amount: Number(amount),
+                    bankName,
+                    accountNumber,
+                    accountName,
+                }),
+            });
+            const data = await res.json();
+            if (res.ok && data.success) {
+                setFeedback({ type: 'ok', text: data.message });
+                setShowCashout(false);
+                setAmount('');
+                await loadDriverData();
+            } else {
+                setFeedback({ type: 'err', text: data.message || 'Cashout failed' });
+            }
+        } catch {
+            setFeedback({ type: 'err', text: 'Network error submitting cashout.' });
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const completedRides = rides.filter((r) => r.status === 'COMPLETED');
 
     return (
         <main className="w-screen h-screen flex flex-col overflow-hidden bg-black text-white selection:bg-white selection:text-black">
@@ -87,7 +115,6 @@ export default function DriverHistoryPage() {
 
             <div className="flex-1 w-full overflow-y-auto mt-16 p-4 sm:p-6 lg:p-8">
                 <div className="max-w-5xl mx-auto space-y-8">
-                    {/* Top Header */}
                     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-zinc-800 pb-6">
                         <div className="space-y-1">
                             <div className="flex items-center gap-2 text-xs font-mono text-zinc-400">
@@ -106,18 +133,17 @@ export default function DriverHistoryPage() {
                             </h1>
                         </div>
 
-                        {/* Driver Earnings Summary Badge */}
                         <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex items-center gap-4">
                             <div>
                                 <div className="text-[10px] font-mono text-zinc-400 uppercase font-bold">
-                                    Net Driver Payout
+                                    Available Payout Balance
                                 </div>
                                 <div className="text-lg font-mono font-bold text-emerald-400">
-                                    ₦{totalPayout.toLocaleString()}
+                                    ₦{availableEarnings.toLocaleString()}
                                 </div>
                             </div>
                             <button
-                                onClick={() => alert('Payout of ₦' + totalPayout.toLocaleString() + ' initiated to bank account!')}
+                                onClick={() => setShowCashout((v) => !v)}
                                 className="px-4 py-2 bg-emerald-400 text-black font-mono text-xs font-bold rounded-xl hover:bg-emerald-300 transition shadow"
                             >
                                 Cashout
@@ -125,91 +151,172 @@ export default function DriverHistoryPage() {
                         </div>
                     </div>
 
-                    {/* Stats Strip */}
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                    {feedback && (
+                        <div
+                            className={`p-3 rounded-xl text-xs font-medium flex items-center gap-2 border ${
+                                feedback.type === 'ok'
+                                    ? 'bg-emerald-950/80 border-emerald-700 text-emerald-300'
+                                    : 'bg-red-950/80 border-red-700 text-red-300'
+                            }`}
+                        >
+                            {feedback.type === 'ok' ? (
+                                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                            ) : (
+                                <AlertCircle className="w-4 h-4 shrink-0" />
+                            )}
+                            <span>{feedback.text}</span>
+                        </div>
+                    )}
+
+                    {showCashout && (
+                        <form
+                            onSubmit={handleCashout}
+                            className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 gap-3"
+                        >
+                            <div className="sm:col-span-2 text-sm font-bold text-white">
+                                Request Bank Payout (Min ₦1,000)
+                            </div>
+                            <input
+                                type="number"
+                                min={1000}
+                                value={amount}
+                                onChange={(e) => setAmount(e.target.value)}
+                                placeholder="Amount (NGN)"
+                                className="bg-black border border-zinc-700 rounded-xl p-2.5 text-xs text-white"
+                                required
+                            />
+                            <input
+                                type="text"
+                                value={bankName}
+                                onChange={(e) => setBankName(e.target.value)}
+                                placeholder="Bank Name (e.g. GTBank, Access)"
+                                className="bg-black border border-zinc-700 rounded-xl p-2.5 text-xs text-white"
+                                required
+                            />
+                            <input
+                                type="text"
+                                value={accountNumber}
+                                onChange={(e) => setAccountNumber(e.target.value)}
+                                placeholder="10-Digit Account Number"
+                                className="bg-black border border-zinc-700 rounded-xl p-2.5 text-xs text-white"
+                                required
+                            />
+                            <input
+                                type="text"
+                                value={accountName}
+                                onChange={(e) => setAccountName(e.target.value)}
+                                placeholder="Account Holder Name"
+                                className="bg-black border border-zinc-700 rounded-xl p-2.5 text-xs text-white"
+                                required
+                            />
+                            <div className="sm:col-span-2 flex gap-2">
+                                <button
+                                    type="submit"
+                                    disabled={submitting}
+                                    className="px-5 py-2.5 bg-emerald-400 text-black text-xs font-bold rounded-xl hover:bg-emerald-300 transition"
+                                >
+                                    {submitting ? 'Submitting...' : 'Submit Payout Request'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowCashout(false)}
+                                    className="px-4 py-2.5 bg-zinc-800 text-zinc-300 text-xs font-bold rounded-xl"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        </form>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-5 space-y-1">
                             <div className="text-xs font-mono text-zinc-400">Completed Dispatches</div>
-                            <div className="text-2xl font-mono font-black text-white">
-                                {driverCompletedTrips || driverTrips.length}
-                            </div>
+                            <div className="text-2xl font-mono font-black text-white">{completedRides.length}</div>
                         </div>
                         <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-5 space-y-1">
-                            <div className="text-xs font-mono text-zinc-400">Total Driver Earnings</div>
+                            <div className="text-xs font-mono text-zinc-400">Available Earnings</div>
                             <div className="text-2xl font-mono font-black text-emerald-400">
-                                ₦{totalPayout.toLocaleString()}
+                                ₦{availableEarnings.toLocaleString()}
                             </div>
                         </div>
                         <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-5 space-y-1">
-                            <div className="text-xs font-mono text-zinc-400">Driver Star Rating</div>
+                            <div className="text-xs font-mono text-zinc-400">Driver Rating</div>
                             <div className="text-2xl font-mono font-black text-amber-400 flex items-center gap-1.5">
-                                <span>4.98</span>
+                                <span>{currentUser?.rating?.toFixed(2) || '5.00'}</span>
                                 <Star className="w-5 h-5 fill-amber-400" />
                             </div>
                         </div>
-                        <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-5 space-y-1">
-                            <div className="text-xs font-mono text-zinc-400">Acceptance Rate</div>
-                            <div className="text-2xl font-mono font-black text-blue-400">98%</div>
-                        </div>
                     </div>
 
-                    {/* Driver Trip Logs */}
+                    {payouts.length > 0 && (
+                        <div className="space-y-3">
+                            <h2 className="text-base font-bold text-white">Recent Payout Requests</h2>
+                            <div className="space-y-2">
+                                {payouts.map((p) => (
+                                    <div
+                                        key={p.id}
+                                        className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-4 flex items-center justify-between text-xs font-mono"
+                                    >
+                                        <div>
+                                            <div className="text-white font-bold">
+                                                {p.bankName} — {p.accountNumber}
+                                            </div>
+                                            <div className="text-zinc-500">
+                                                {new Date(p.createdAt).toLocaleString()}
+                                            </div>
+                                        </div>
+                                        <div className="text-right">
+                                            <div className="text-emerald-400 font-bold">
+                                                ₦{p.amount.toLocaleString()}
+                                            </div>
+                                            <div className="text-[10px] text-zinc-400">{p.status}</div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
                     <div className="space-y-4">
                         <h2 className="text-lg font-bold text-white flex items-center gap-2">
                             <History className="w-5 h-5 text-blue-400" />
-                            <span>Completed Dispatch Logs & Payouts</span>
+                            <span>Completed Dispatch Logs</span>
                         </h2>
 
-                        <div className="space-y-3">
-                            {driverTrips.map((trip) => (
-                                <div
-                                    key={trip.id}
-                                    className="bg-zinc-900/80 border border-zinc-800 hover:border-zinc-700 rounded-2xl p-5 transition space-y-4 shadow-xl"
-                                >
-                                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 border-b border-zinc-800 pb-3">
-                                        <div className="flex items-center gap-2">
-                                            <span className="w-2.5 h-2.5 rounded-full bg-blue-400" />
-                                            <span className="font-mono text-xs font-bold text-white">{trip.id}</span>
-                                            <span className="text-xs text-zinc-500">•</span>
-                                            <span className="text-xs font-mono text-zinc-400">{trip.date}</span>
-                                        </div>
-                                        <div className="flex items-center gap-2 font-mono text-xs">
-                                            <span className="text-zinc-400 text-xs">Fare + Tip:</span>
-                                            <span className="text-emerald-400 font-black text-sm">
-                                                ₦{(trip.payout + trip.tip).toLocaleString()}
+                        {loading ? (
+                            <div className="py-12 flex items-center justify-center text-zinc-400 gap-2 text-sm">
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                                <span>Loading dispatch logs...</span>
+                            </div>
+                        ) : rides.length === 0 ? (
+                            <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-10 text-center text-sm text-zinc-400">
+                                No completed dispatches recorded yet.
+                            </div>
+                        ) : (
+                            <div className="space-y-3">
+                                {rides.map((trip) => (
+                                    <div
+                                        key={trip.id}
+                                        className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 space-y-3"
+                                    >
+                                        <div className="flex items-center justify-between border-b border-zinc-800 pb-3 text-xs font-mono">
+                                            <span className="font-bold text-white">{trip.id}</span>
+                                            <span className="text-emerald-400 font-black">
+                                                Net Payout: ₦
+                                                {(trip.driverPayout ?? trip.estimatedFare).toLocaleString()}
                                             </span>
                                         </div>
-                                    </div>
-
-                                    {/* Route Details */}
-                                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                                        <div className="md:col-span-8 space-y-2">
-                                            <div className="text-xs text-zinc-400">
-                                                Rider: <strong className="text-white">{trip.passengerName}</strong>
-                                            </div>
-                                            <div className="flex items-start gap-3">
-                                                <div className="flex flex-col items-center pt-1">
-                                                    <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 border border-black" />
-                                                    <div className="w-0.5 h-6 bg-zinc-700 my-0.5" />
-                                                    <div className="w-2.5 h-2.5 bg-white border border-black" />
-                                                </div>
-                                                <div className="space-y-1 text-xs">
-                                                    <div className="font-semibold text-white">{trip.pickup}</div>
-                                                    <div className="font-semibold text-zinc-300">{trip.dropoff}</div>
-                                                </div>
+                                        <div className="text-xs text-zinc-300 space-y-1">
+                                            <div>Pickup: {trip.pickup?.name}</div>
+                                            <div>Dropoff: {trip.dropoff?.name}</div>
+                                            <div className="text-zinc-500 font-mono">
+                                                {trip.distanceKm} km · {trip.durationMins} mins · {trip.status}
                                             </div>
                                         </div>
-
-                                        <div className="md:col-span-4 flex flex-col sm:items-end justify-center text-xs font-mono text-zinc-400 space-y-1">
-                                            <div>Distance: <strong className="text-white">{trip.distanceKm} km</strong></div>
-                                            <div>Duration: <strong className="text-white">{trip.durationMins} mins</strong></div>
-                                            {trip.tip > 0 && (
-                                                <div className="text-amber-400 font-bold">Includes ₦{trip.tip} Rider Tip</div>
-                                            )}
-                                        </div>
                                     </div>
-                                </div>
-                            ))}
-                        </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>

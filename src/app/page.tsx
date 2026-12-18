@@ -15,7 +15,7 @@ export default function Home() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const hostname = window.location.hostname;
-      if (hostname.startsWith('driver.')) {
+      if (hostname.startsWith('driver.') || hostname.startsWith('driver-')) {
         setIsDriverHost(true);
         setRole('driver');
       }

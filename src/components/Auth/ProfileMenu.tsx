@@ -7,11 +7,9 @@ import { useRideStore } from '@/store/useRideStore';
 import { useWalletStore } from '@/store/useWalletStore';
 import {
     User,
-    HelpCircle,
     Wallet as WalletIcon,
     ClipboardList,
-    Tag,
-    Info,
+    Shield,
     ChevronDown,
     ChevronUp,
 } from 'lucide-react';
@@ -23,7 +21,6 @@ export default function ProfileMenu() {
     const [dropdownOpen, setDropdownOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
 
-    // Close dropdown on outside click
     useEffect(() => {
         const handleClickOutside = (e: MouseEvent) => {
             if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
@@ -54,10 +51,10 @@ export default function ProfileMenu() {
     }
 
     const isDriver = activeRole === 'driver' || currentUser.role === 'driver';
+    const isAdmin = currentUser.role === 'admin';
 
     return (
         <div className="relative" ref={dropdownRef}>
-            {/* Header Avatar Button with Chevron (Matching Screenshot 1 top-right) */}
             <button
                 onClick={() => setDropdownOpen(!dropdownOpen)}
                 className="flex items-center gap-1.5 p-1 rounded-full hover:bg-zinc-100 transition-all"
@@ -80,20 +77,21 @@ export default function ProfileMenu() {
                 )}
             </button>
 
-            {/* Dropdown Menu Popup (Matching Screenshot 2 Pixel-Perfect) */}
             {dropdownOpen && (
-                <div className="absolute right-0 mt-2 w-[340px] bg-white border border-zinc-200 text-black shadow-2xl rounded-2xl p-5 z-50 font-sans animate-in fade-in zoom-in-95 duration-150">
-                    {/* Top Row: User Name & Avatar */}
+                <div className="absolute right-0 mt-2 w-[320px] bg-white border border-zinc-200 text-black shadow-2xl rounded-2xl p-5 z-50 font-sans animate-in fade-in zoom-in-95 duration-150">
                     <div className="flex items-center justify-between pb-4 border-b border-zinc-100">
-                        <div className="space-y-0.5">
-                            <h3 className="text-2xl font-bold text-black tracking-tight leading-tight">
-                                {currentUser.name || 'Stanley Ama'}
+                        <div className="space-y-0.5 min-w-0">
+                            <h3 className="text-xl font-bold text-black tracking-tight leading-tight truncate">
+                                {currentUser.name}
                             </h3>
-                            <span className="text-xs text-zinc-500 font-medium">
-                                {isDriver ? 'Partner Driver' : 'Rider Account'}
+                            <span className="text-xs text-zinc-500 font-medium block truncate">
+                                {currentUser.email}
+                            </span>
+                            <span className="text-[10px] font-mono uppercase text-zinc-400">
+                                {isAdmin ? 'Administrator' : isDriver ? 'Partner Driver' : 'Rider Account'}
                             </span>
                         </div>
-                        <div className="w-14 h-14 rounded-full bg-zinc-200 text-zinc-400 flex items-center justify-center overflow-hidden border border-zinc-300">
+                        <div className="w-12 h-12 rounded-full bg-zinc-200 text-zinc-400 flex items-center justify-center overflow-hidden border border-zinc-300 shrink-0">
                             {currentUser.avatar ? (
                                 <img
                                     src={currentUser.avatar}
@@ -101,24 +99,12 @@ export default function ProfileMenu() {
                                     className="w-full h-full object-cover"
                                 />
                             ) : (
-                                <User className="w-8 h-8 text-zinc-400" />
+                                <User className="w-6 h-6 text-zinc-400" />
                             )}
                         </div>
                     </div>
 
-                    {/* Quick Action Tiles (3 Column Grid matching Screenshot 2) */}
-                    <div className="grid grid-cols-3 gap-2.5 my-4">
-                        <button
-                            onClick={() => {
-                                setDropdownOpen(false);
-                                alert('Ube Help Center');
-                            }}
-                            className="bg-zinc-100 hover:bg-zinc-200 rounded-2xl p-3 flex flex-col items-center justify-center gap-1.5 transition text-black font-bold text-xs"
-                        >
-                            <HelpCircle className="w-5 h-5 text-black" />
-                            <span>Help</span>
-                        </button>
-
+                    <div className="grid grid-cols-2 gap-2.5 my-4">
                         <button
                             onClick={() => {
                                 setDropdownOpen(false);
@@ -140,7 +126,6 @@ export default function ProfileMenu() {
                         </Link>
                     </div>
 
-                    {/* Ube Cash Balance Card (Matching Screenshot 2) */}
                     <div
                         onClick={() => {
                             setDropdownOpen(false);
@@ -150,54 +135,25 @@ export default function ProfileMenu() {
                     >
                         <span className="text-sm font-semibold text-black">Ube Cash</span>
                         <span className="text-base font-bold text-black">
-                            NGN {balance.toFixed(2)}
+                            NGN {balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
                         </span>
                     </div>
 
-                    {/* Navigation List Items (Matching Screenshot 2) */}
-                    <div className="space-y-1 pt-1 border-t border-zinc-100">
-                        <div
-                            onClick={() => {
-                                setDropdownOpen(false);
-                                alert('Manage Account settings');
-                            }}
-                            className="flex items-center gap-3 p-3 hover:bg-zinc-50 rounded-xl text-sm font-semibold text-black cursor-pointer transition"
+                    {isAdmin && (
+                        <Link
+                            href="/admin"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-3 p-3 hover:bg-zinc-50 rounded-xl text-sm font-semibold text-black transition border-t border-zinc-100"
                         >
-                            <User className="w-4 h-4 text-black" />
-                            <span>Manage account</span>
-                        </div>
+                            <Shield className="w-4 h-4 text-black" />
+                            <span>Admin Operations Console</span>
+                        </Link>
+                    )}
 
-                        <div
-                            onClick={() => {
-                                setDropdownOpen(false);
-                                alert('Promotions & Discounts');
-                            }}
-                            className="flex items-center gap-3 p-3 hover:bg-zinc-50 rounded-xl text-sm font-semibold text-black cursor-pointer transition"
-                        >
-                            <Tag className="w-4 h-4 text-black" />
-                            <span>Promotions</span>
-                        </div>
-
-                        <div
-                            onClick={() => {
-                                setDropdownOpen(false);
-                                alert('Legal & Privacy Information');
-                            }}
-                            className="flex items-center gap-3 p-3 hover:bg-zinc-50 rounded-xl text-sm font-semibold text-black cursor-pointer transition"
-                        >
-                            <Info className="w-4 h-4 text-black" />
-                            <span>Legal</span>
-                        </div>
-                    </div>
-
-                    {/* Sign out Button (Matching Screenshot 2) */}
                     <button
                         onClick={async () => {
-                            try {
-                                await fetch('/api/rides/active', { method: 'DELETE' });
-                            } catch (e) { }
                             useRideStore.getState().resetState();
-                            logout();
+                            await logout();
                             setDropdownOpen(false);
                         }}
                         className="w-full py-3 mt-3 bg-zinc-100 hover:bg-zinc-200 text-red-600 font-bold text-sm rounded-xl transition text-center"

@@ -1,7 +1,7 @@
 import { useRideStore } from '@/store/useRideStore';
-import { useAuthStore } from '@/store/useAuthStore';
 import { useWalletStore } from '@/store/useWalletStore';
 import { LocationPoint, VehicleTier, RideStatus } from '@/types/ride';
+import { buildSecureHeaders } from '@/lib/csrfClient';
 
 class ApiService {
     private sseSource: EventSource | null = null;
@@ -24,7 +24,6 @@ class ApiService {
                                 // Only sync if there's a real active ride on the server
                                 this.syncRideFromServer(data.activeRide);
                             }
-                            // Do NOT reset client if server has no ride — client may have its own IDLE state
                         } else if (data.event === 'RIDE_REQUESTED' && data.payload) {
                             this.syncRideFromServer(data.payload);
                         } else if (data.event === 'DISPATCH_ACCEPTED' && data.payload) {
@@ -52,17 +51,16 @@ class ApiService {
             this.pollingInterval = setInterval(async () => {
                 try {
                     const clientStatus = useRideStore.getState().status;
-                    // Skip polling entirely when client is idle — avoids flicker for unauthenticated users
                     if (clientStatus === 'IDLE') return;
 
-                    const res = await fetch('/api/rides/active');
+                    const res = await fetch('/api/rides/active', { credentials: 'include' });
                     if (res.ok) {
                         const data = await res.json();
                         if (data.success && data.ride) {
                             this.syncRideFromServer(data.ride);
                         }
                     }
-                } catch (e) {
+                } catch {
                     // Ignore network polling glitches
                 }
             }, 1500);
@@ -82,6 +80,7 @@ class ApiService {
         const isNowCompleted = newStatus === 'COMPLETED' && store.status !== 'COMPLETED';
 
         store.syncFromBroadcast({
+            rideId: ride.id || store.rideId,
             status: newStatus,
             pickup: ride.pickup,
             dropoff: ride.dropoff,
@@ -90,8 +89,20 @@ class ApiService {
             distanceKm: ride.distanceKm,
             durationMins: ride.durationMins,
             driverLocation: ride.driverLocation || store.driverLocation,
+            driverProfile: ride.driverInfo || store.driverProfile,
+            passengerInfo: ride.passengerInfo || store.passengerInfo,
             pinCode: ride.pinCode || store.pinCode,
-            lastReceipt: ride.receipt || store.lastReceipt,
+            lastReceipt: ride.receipt
+                ? {
+                      baseFare: ride.receipt.baseFare ?? Math.round((ride.receipt.totalFare || 0) * 0.35),
+                      distanceFare: ride.receipt.distanceFare ?? ride.receipt.distanceCharge ?? Math.round((ride.receipt.totalFare || 0) * 0.55),
+                      serviceFee: ride.receipt.serviceFee ?? Math.round((ride.receipt.totalFare || 0) * 0.1),
+                      totalFare: ride.receipt.totalFare ?? ride.estimatedFare,
+                      distanceKm: ride.receipt.distanceKm ?? ride.distanceKm,
+                      durationMins: ride.receipt.durationMins ?? ride.durationMins,
+                      timestamp: ride.receipt.timestamp ?? new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                  }
+                : store.lastReceipt,
             ratingModalOpen: newStatus === 'COMPLETED',
         });
 
@@ -111,18 +122,13 @@ class ApiService {
         estimatedFare: number;
         distanceKm: number;
     }) {
-        const currentUser = useAuthStore.getState().currentUser;
         try {
+            const headers = await buildSecureHeaders();
             const res = await fetch('/api/rides/request', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${useAuthStore.getState().token || ''}`,
-                },
-                body: JSON.stringify({
-                    passengerId: currentUser?.id || 'usr_pass_001',
-                    ...params,
-                }),
+                headers,
+                credentials: 'include',
+                body: JSON.stringify(params),
             });
             const data = await res.json();
             if (data.ride) {
@@ -137,59 +143,55 @@ class ApiService {
     }
 
     public async acceptDispatch(rideId?: string) {
-        const currentUser = useAuthStore.getState().currentUser;
         try {
+            const headers = await buildSecureHeaders();
             const res = await fetch(`/api/rides/${rideId || 'active'}/accept`, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${useAuthStore.getState().token || ''}`,
-                },
-                body: JSON.stringify({
-                    driverId: currentUser?.id || 'usr_drv_002',
-                }),
+                headers,
+                credentials: 'include',
+                body: JSON.stringify({}),
             });
             const data = await res.json();
             if (data.ride) {
                 this.syncRideFromServer(data.ride);
             }
             return data;
-        } catch (e) {
+        } catch {
             useRideStore.getState().acceptDispatch();
             return { success: true };
         }
     }
 
-    public async updateStatus(status: RideStatus, driverLocation?: { lat: number; lng: number }) {
+    public async updateStatus(
+        status: RideStatus,
+        driverLocation?: { lat: number; lng: number },
+        pinCode?: string
+    ) {
         try {
+            const headers = await buildSecureHeaders();
             const res = await fetch('/api/rides/active/status', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${useAuthStore.getState().token || ''}`,
-                },
-                body: JSON.stringify({ status, driverLocation }),
+                headers,
+                credentials: 'include',
+                body: JSON.stringify({ status, driverLocation, pinCode }),
             });
             const data = await res.json();
-            if (data.ride) {
+            if (res.ok && data.ride) {
                 this.syncRideFromServer(data.ride);
             }
-            return data;
-        } catch (e) {
-            const store = useRideStore.getState();
-            if (status === 'ARRIVED_AT_PICKUP') store.driverArrived();
-            else if (status === 'IN_TRIP') store.startTrip();
-            else if (status === 'COMPLETED') store.completeTrip();
-            else if (status === 'IDLE' || status === 'CANCELLED') store.resetState();
-            return { success: true };
+            return { ...data, ok: res.ok };
+        } catch {
+            return { success: false, ok: false, message: 'Network error updating trip status.' };
         }
     }
 
     public async cancelRide() {
         try {
+            const headers = await buildSecureHeaders();
             await fetch('/api/rides/active/status', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers,
+                credentials: 'include',
                 body: JSON.stringify({ status: 'CANCELLED' }),
             });
         } catch (e) {
