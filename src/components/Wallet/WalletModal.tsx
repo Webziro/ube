@@ -91,19 +91,21 @@ export default function WalletModal() {
                         },
                     ],
                 },
-                callback: async (response: any) => {
-                    const verifyRes = await verifyPaystackTopUp(response.reference || reference);
-                    setIsProcessing(false);
-                    if (verifyRes.success) {
-                        setSuccessMessage(
-                            verifyRes.message ||
-                                `Successfully added ₦${selectedAmount.toLocaleString()} to your Ube Wallet!`
-                        );
-                    } else {
-                        setErrorMessage(verifyRes.message || 'Server payment verification failed.');
-                    }
+                callback: function (response: { reference?: string }) {
+                    void (async () => {
+                        const verifyRes = await verifyPaystackTopUp(response?.reference || reference);
+                        setIsProcessing(false);
+                        if (verifyRes.success) {
+                            setSuccessMessage(
+                                verifyRes.message ||
+                                    `Successfully added ₦${selectedAmount.toLocaleString()} to your Ube Wallet!`
+                            );
+                        } else {
+                            setErrorMessage(verifyRes.message || 'Server payment verification failed.');
+                        }
+                    })();
                 },
-                onClose: () => {
+                onClose: function () {
                     setIsProcessing(false);
                 },
             });

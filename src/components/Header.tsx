@@ -23,16 +23,18 @@ export default function Header() {
 
     useEffect(() => {
         setMounted(true);
-        checkSession().then(() => {
-            const { isAuthenticated: authed } = useAuthStore.getState();
-            if (authed) {
-                void useWalletStore.getState().fetchWallet();
-                apiService.initRealtimeGateway();
-            } else {
-                useRideStore.getState().resetState();
-            }
-        });
+        void checkSession();
     }, [checkSession]);
+
+    // Start realtime gateway, restore active ride, and load wallet whenever user becomes authenticated
+    useEffect(() => {
+        if (isAuthenticated) {
+            void useWalletStore.getState().fetchWallet();
+            apiService.initRealtimeGateway();
+        } else if (mounted) {
+            useRideStore.getState().resetState();
+        }
+    }, [isAuthenticated, mounted]);
 
     return (
         <>

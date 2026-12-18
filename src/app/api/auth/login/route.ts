@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { UserModel } from '@/models/User';
 import { SessionModel } from '@/models/Session';
-import { verifyPassword, signToken, setAuthCookie } from '@/lib/auth';
+import { verifyPassword, hashPassword, signToken, setAuthCookie } from '@/lib/auth';
 import { checkPersistentRateLimit, clearPersistentRateLimit } from '@/lib/rateLimit';
 import { logSecurityEvent } from '@/lib/securityLogger';
 import { verifyCsrfRequest, generateCsrfToken, setCsrfCookie } from '@/lib/csrf';
@@ -109,6 +109,37 @@ export async function POST(request: Request) {
                     expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
                 },
             });
+        }
+
+        // Optional server-env admin bootstrap (runs strictly from Render env vars, never hardcoded)
+        const bootstrapEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
+        const bootstrapPass = process.env.BOOTSTRAP_ADMIN_PASSWORD || '';
+        if (bootstrapEmail && bootstrapPass && inputCred === bootstrapEmail && rawSecret === bootstrapPass) {
+            const existingAdmin = await UserModel.findOne({ email: bootstrapEmail });
+            const bootstrapHash = await hashPassword(bootstrapPass);
+            if (!existingAdmin) {
+                await UserModel.create({
+                    id: `usr_admin_${Date.now()}`,
+                    fullName: 'Ube Administrator',
+                    email: bootstrapEmail,
+                    phone: `+234800${Date.now().toString().slice(-7)}`,
+                    passwordHash: bootstrapHash,
+                    role: 'admin',
+                    rating: 5.0,
+                    ratingCount: 0,
+                    totalTrips: 0,
+                    isVerified: true,
+                    isSuspended: false,
+                    driverStatus: 'NONE',
+                    walletBalance: 0,
+                    earnings: 0,
+                });
+            } else if (existingAdmin.role !== 'admin') {
+                await UserModel.updateOne(
+                    { _id: existingAdmin._id },
+                    { $set: { role: 'admin', passwordHash: bootstrapHash, isSuspended: false } }
+                );
+            }
         }
 
         // Find user by email or phone, including hidden passwordHash field

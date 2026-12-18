@@ -75,14 +75,20 @@ export async function GET() {
                 .lean();
 
             if (!ride) {
-                // Match incoming SEARCHING rides in the driver's operating city (Lagos or Abuja)
+                // Prefer incoming SEARCHING rides in the driver's city, falling back to any active SEARCHING ride
                 const driverProfile = await DriverProfileModel.findOne({ userId: session.userId })
                     .select('city')
                     .lean();
-                const cityFilter = driverProfile?.city ? { city: driverProfile.city } : {};
-                ride = await RideModel.findOne({ status: 'SEARCHING' as const, ...cityFilter })
-                    .sort({ createdAt: -1 })
-                    .lean();
+                if (driverProfile?.city) {
+                    ride = await RideModel.findOne({ status: 'SEARCHING' as const, city: driverProfile.city })
+                        .sort({ createdAt: -1 })
+                        .lean();
+                }
+                if (!ride) {
+                    ride = await RideModel.findOne({ status: 'SEARCHING' as const })
+                        .sort({ createdAt: -1 })
+                        .lean();
+                }
             }
 
             return NextResponse.json({ success: true, ride: await enrichRide(ride) });

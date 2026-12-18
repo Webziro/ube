@@ -10,6 +10,16 @@ class ApiService {
     public initRealtimeGateway() {
         if (typeof window === 'undefined') return;
 
+        // 0. Immediately restore any active ride from MongoDB (survives page refresh!)
+        fetch('/api/rides/active', { credentials: 'include' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (data?.success && data.ride) {
+                    this.syncRideFromServer(data.ride);
+                }
+            })
+            .catch(() => {});
+
         // 1. Initialize EventSource SSE Gateway
         if (!this.sseSource) {
             try {
