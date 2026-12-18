@@ -46,24 +46,31 @@ class ApiService {
             }
         }
 
-        // 2. Start HTTP Polling Fallback — only sync when ride is actively in-progress
+        // 2. Start HTTP Polling — drivers poll while online & IDLE to receive incoming dispatches;
+        // passengers poll whenever a ride is in progress.
         if (!this.pollingInterval) {
             this.pollingInterval = setInterval(async () => {
                 try {
-                    const clientStatus = useRideStore.getState().status;
-                    if (clientStatus === 'IDLE') return;
+                    const rideState = useRideStore.getState();
+                    const isDriverListening =
+                        rideState.activeRole === 'driver' && rideState.driverIsOnline;
+
+                    if (!isDriverListening && rideState.status === 'IDLE') return;
 
                     const res = await fetch('/api/rides/active', { credentials: 'include' });
                     if (res.ok) {
                         const data = await res.json();
                         if (data.success && data.ride) {
                             this.syncRideFromServer(data.ride);
+                        } else if (data.success && !data.ride && rideState.status !== 'IDLE' && rideState.status !== 'COMPLETED') {
+                            // Server has no active ride (e.g. cancelled by the other party)
+                            rideState.resetState();
                         }
                     }
                 } catch {
                     // Ignore network polling glitches
                 }
-            }, 1500);
+            }, 2000);
         }
     }
 
@@ -152,13 +159,12 @@ class ApiService {
                 body: JSON.stringify({}),
             });
             const data = await res.json();
-            if (data.ride) {
+            if (res.ok && data.ride) {
                 this.syncRideFromServer(data.ride);
             }
-            return data;
+            return { ...data, ok: res.ok };
         } catch {
-            useRideStore.getState().acceptDispatch();
-            return { success: true };
+            return { success: false, ok: false, message: 'Network error accepting dispatch.' };
         }
     }
 

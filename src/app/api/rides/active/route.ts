@@ -5,6 +5,7 @@ import { verifyCsrfRequest } from '@/lib/csrf';
 import { connectToDatabase } from '@/lib/mongodb';
 import { RideModel } from '@/models/Ride';
 import { UserModel } from '@/models/User';
+import { DriverProfileModel } from '@/models/DriverProfile';
 import { RideStatus } from '@/types/ride';
 
 const ACTIVE_STATUSES: RideStatus[] = ['SEARCHING', 'ACCEPTED', 'ARRIVED_AT_PICKUP', 'IN_TRIP'];
@@ -74,7 +75,12 @@ export async function GET() {
                 .lean();
 
             if (!ride) {
-                ride = await RideModel.findOne({ status: 'SEARCHING' as const })
+                // Match incoming SEARCHING rides in the driver's operating city (Lagos or Abuja)
+                const driverProfile = await DriverProfileModel.findOne({ userId: session.userId })
+                    .select('city')
+                    .lean();
+                const cityFilter = driverProfile?.city ? { city: driverProfile.city } : {};
+                ride = await RideModel.findOne({ status: 'SEARCHING' as const, ...cityFilter })
                     .sort({ createdAt: -1 })
                     .lean();
             }

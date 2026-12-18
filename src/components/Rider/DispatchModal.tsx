@@ -3,10 +3,11 @@
 import React, { useEffect, useState } from 'react';
 import { useRideStore } from '@/store/useRideStore';
 import { apiService } from '@/services/api';
-import { Navigation, MapPin, DollarSign, Check, X, Bell } from 'lucide-react';
+import { Navigation, MapPin, Check, X, Bell, AlertCircle } from 'lucide-react';
 
 export default function DispatchModal() {
     const {
+        rideId,
         pickup,
         dropoff,
         estimatedFare,
@@ -16,14 +17,16 @@ export default function DispatchModal() {
         selectedTier,
     } = useRideStore();
 
-    const [timeLeft, setTimeLeft] = useState(15);
+    const [timeLeft, setTimeLeft] = useState(20);
+    const [accepting, setAccepting] = useState(false);
+    const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
         const interval = setInterval(() => {
             setTimeLeft((prev) => {
                 if (prev <= 1) {
                     declineDispatch();
-                    return 15;
+                    return 20;
                 }
                 return prev - 1;
             });
@@ -31,12 +34,23 @@ export default function DispatchModal() {
         return () => clearInterval(interval);
     }, [declineDispatch]);
 
-    const driverPayout = Math.round(estimatedFare * 0.85); // 85% driver payout
+    const driverPayout = Math.round(estimatedFare * 0.8);
+
+    const handleAccept = async () => {
+        setAccepting(true);
+        setError(null);
+        const res = await apiService.acceptDispatch(rideId || undefined);
+        setAccepting(false);
+        if (res.ok && res.success) {
+            acceptDispatch();
+        } else {
+            setError(res.message || 'Unable to accept this ride.');
+        }
+    };
 
     return (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="bg-white border-2 border-black max-w-md w-full rounded-xl shadow-2xl p-6 flex flex-col gap-5 animate-in zoom-in-95 duration-200">
-                {/* Audio/Visual Chime Header */}
                 <div className="flex items-center justify-between border-b border-zinc-200 pb-3">
                     <div className="flex items-center gap-2">
                         <div className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center animate-bounce">
@@ -49,17 +63,22 @@ export default function DispatchModal() {
                             <p className="text-xs font-mono text-zinc-500">Service Tier: {selectedTier}</p>
                         </div>
                     </div>
-                    {/* Countdown Ring */}
                     <div className="w-10 h-10 rounded-full border-2 border-black flex items-center justify-center font-mono font-black text-sm bg-zinc-100 text-black shadow-inner">
                         {timeLeft}s
                     </div>
                 </div>
 
-                {/* Big Payout Display */}
+                {error && (
+                    <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg font-medium flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{error}</span>
+                    </div>
+                )}
+
                 <div className="bg-black text-white p-4 rounded-lg flex items-center justify-between shadow-md">
                     <div>
                         <div className="text-[10px] font-mono text-zinc-400 uppercase tracking-widest">
-                            Estimated Earnings
+                            Estimated Net Earnings (80%)
                         </div>
                         <div className="text-3xl font-mono font-black text-emerald-400 tracking-tight">
                             ₦{driverPayout.toLocaleString()}
@@ -71,7 +90,6 @@ export default function DispatchModal() {
                     </div>
                 </div>
 
-                {/* Route Details Box */}
                 <div className="bg-zinc-50 border border-zinc-200 rounded-lg p-3.5 flex flex-col gap-3 font-mono text-xs">
                     <div className="flex items-start gap-3 border-b border-zinc-200 pb-2">
                         <div className="w-6 h-6 rounded-full bg-black text-white flex items-center justify-center shrink-0 mt-0.5">
@@ -96,24 +114,22 @@ export default function DispatchModal() {
                     </div>
                 </div>
 
-                {/* Action Buttons */}
                 <div className="grid grid-cols-2 gap-3 pt-2">
                     <button
                         onClick={declineDispatch}
+                        disabled={accepting}
                         className="py-3.5 bg-zinc-100 hover:bg-zinc-200 text-black border border-zinc-300 font-mono font-bold text-xs uppercase tracking-wider rounded-lg flex items-center justify-center gap-1.5 transition-all active:scale-[0.98]"
                     >
                         <X className="w-4 h-4" />
                         Decline
                     </button>
                     <button
-                        onClick={async () => {
-                            await apiService.acceptDispatch();
-                            acceptDispatch();
-                        }}
-                        className="py-3.5 bg-black hover:bg-zinc-800 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-lg flex items-center justify-center gap-1.5 shadow-xl transition-all border border-black active:scale-[0.98]"
+                        onClick={handleAccept}
+                        disabled={accepting}
+                        className="py-3.5 bg-black hover:bg-zinc-800 disabled:opacity-50 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-lg flex items-center justify-center gap-1.5 shadow-xl transition-all border border-black active:scale-[0.98]"
                     >
                         <Check className="w-4 h-4 text-emerald-400" />
-                        ACCEPT DISPATCH
+                        {accepting ? 'ACCEPTING...' : 'ACCEPT DISPATCH'}
                     </button>
                 </div>
             </div>

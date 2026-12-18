@@ -61,7 +61,12 @@ export async function verifyCsrfRequest(request: Request): Promise<boolean> {
     if (origin) {
         try {
             const originHost = new URL(origin).host.toLowerCase();
-            if (!allowedHosts.has(originHost)) {
+            const isAllowedHost =
+                allowedHosts.has(originHost) ||
+                originHost.endsWith('.vercel.app') ||
+                originHost.startsWith('localhost:') ||
+                originHost.endsWith('.localhost:3000');
+            if (!isAllowedHost) {
                 return false;
             }
         } catch {
