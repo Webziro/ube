@@ -191,9 +191,9 @@ export default function AdminDashboardPage() {
                             <div className="w-14 h-14 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto">
                                 <Lock className="w-6 h-6 text-white" />
                             </div>
-                            <h1 className="text-xl font-black">Restricted Operations Console</h1>
+                            <h1 className="text-xl font-black">Admin Sign In</h1>
                             <p className="text-xs text-zinc-400 leading-relaxed">
-                                Administrator privileges are required to access Ube Operations. Admin accounts can only be provisioned via the server CLI (<code className="text-zinc-200">scripts/seed-admin.mjs</code>).
+                                Sign in with an administrator account to access Ube Operations.
                             </p>
                             {!isAuthenticated && (
                                 <button
