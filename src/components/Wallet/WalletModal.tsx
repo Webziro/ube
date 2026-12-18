@@ -3,7 +3,19 @@
 import React, { useState, useEffect } from 'react';
 import { useWalletStore } from '@/store/useWalletStore';
 import { useAuthStore } from '@/store/useAuthStore';
-import { Wallet, X, CreditCard, ArrowDownRight, ArrowUpRight, CheckCircle2, ShieldCheck, AlertCircle } from 'lucide-react';
+import { useRideStore } from '@/store/useRideStore';
+import {
+    Wallet,
+    X,
+    CreditCard,
+    ArrowDownRight,
+    ArrowUpRight,
+    CheckCircle2,
+    ShieldCheck,
+    AlertCircle,
+    Eye,
+    EyeOff,
+} from 'lucide-react';
 
 declare global {
     interface Window {
@@ -21,11 +33,15 @@ export default function WalletModal() {
         fetchWallet,
     } = useWalletStore();
     const { currentUser } = useAuthStore();
+    const { activeRole } = useRideStore();
     const [amount, setAmount] = useState<number>(5000);
     const [customAmount, setCustomAmount] = useState<string>('');
     const [isProcessing, setIsProcessing] = useState<boolean>(false);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [hideBalance, setHideBalance] = useState<boolean>(false);
+
+    const isDriver = currentUser?.role === 'driver' || activeRole === 'driver';
 
     useEffect(() => {
         if (typeof window !== 'undefined' && !window.PaystackPop) {
@@ -49,6 +65,10 @@ export default function WalletModal() {
     const selectedAmount = customAmount ? parseFloat(customAmount) || 0 : amount;
 
     const handlePaystackTopUp = () => {
+        if (isDriver) {
+            setErrorMessage('Drivers cannot fund wallets directly. Earnings are credited automatically from completed trips.');
+            return;
+        }
         if (selectedAmount < 500) {
             setErrorMessage('Minimum top-up amount is ₦500.');
             return;
@@ -96,10 +116,17 @@ export default function WalletModal() {
                         const verifyRes = await verifyPaystackTopUp(response?.reference || reference);
                         setIsProcessing(false);
                         if (verifyRes.success) {
+                            setCustomAmount('');
+                            setAmount(5000);
                             setSuccessMessage(
                                 verifyRes.message ||
-                                    `Successfully added ₦${selectedAmount.toLocaleString()} to your Ube Wallet!`
+                                    `₦${selectedAmount.toLocaleString()} credited to your Ube Wallet!`
                             );
+                            // Automatically close payment modal after brief confirmation
+                            setTimeout(() => {
+                                setSuccessMessage(null);
+                                setWalletModalOpen(false);
+                            }, 1200);
                         } else {
                             setErrorMessage(verifyRes.message || 'Server payment verification failed.');
                         }
@@ -126,7 +153,7 @@ export default function WalletModal() {
                         </div>
                         <div>
                             <h2 className="text-sm font-bold tracking-tight">UBE Wallet & Payments</h2>
-                            <p className="text-[11px] text-zinc-400">Server-Verified Paystack Ledger</p>
+                            <p className="text-[11px] text-zinc-400">Cashless Paystack Ledger</p>
                         </div>
                     </div>
                     <button
@@ -152,75 +179,95 @@ export default function WalletModal() {
                         </div>
                     )}
 
+                    {/* Balance Card with Hide/Unhide Eye Toggle */}
                     <div className="bg-gradient-to-br from-zinc-900 to-black p-5 rounded-2xl border border-zinc-800 relative overflow-hidden">
-                        <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
-                            <ShieldCheck className="w-24 h-24 text-white" />
+                        <div className="flex items-center justify-between mb-1">
+                            <span className="text-[11px] font-mono text-zinc-400 uppercase tracking-wider">
+                                Available Balance
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => setHideBalance((prev) => !prev)}
+                                className="p-1.5 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition flex items-center gap-1 text-[10px] font-mono"
+                                title={hideBalance ? 'Show balance' : 'Hide balance'}
+                            >
+                                {hideBalance ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                                <span>{hideBalance ? 'Show' : 'Hide'}</span>
+                            </button>
                         </div>
-                        <span className="text-[11px] font-mono text-zinc-400 uppercase tracking-wider block mb-1">
-                            Available Balance
-                        </span>
                         <div className="text-3xl font-mono font-bold text-white tracking-tight">
-                            ₦{balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+                            {hideBalance
+                                ? '₦••••••••'
+                                : `₦${balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`}
                         </div>
                         <div className="mt-3 flex items-center gap-2 text-[11px] text-emerald-400">
                             <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>Backed by Immutable Server Ledger</span>
+                            <span>Cashless Digital Wallet • Paystack Verified</span>
                         </div>
                     </div>
 
-                    <div>
-                        <label className="text-xs font-semibold text-zinc-300 mb-2 block">
-                            Top-Up Amount (NGN)
-                        </label>
-                        <div className="grid grid-cols-3 gap-2 mb-3">
-                            {[2000, 5000, 10000].map((preset) => (
-                                <button
-                                    key={preset}
-                                    type="button"
-                                    onClick={() => {
-                                        setAmount(preset);
-                                        setCustomAmount('');
-                                    }}
-                                    className={`py-2 px-3 rounded-xl border text-xs font-mono font-bold transition ${
-                                        amount === preset && !customAmount
-                                            ? 'bg-white text-black border-white'
-                                            : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
-                                    }`}
-                                >
-                                    ₦{preset.toLocaleString()}
-                                </button>
-                            ))}
-                        </div>
+                    {/* Top-up Options: Passengers ONLY (Drivers cannot fund wallet; cash is not allowed) */}
+                    {!isDriver && !successMessage && (
+                        <div>
+                            <label className="text-xs font-semibold text-zinc-300 mb-2 block">
+                                Top-Up Amount (NGN)
+                            </label>
+                            <div className="grid grid-cols-3 gap-2 mb-3">
+                                {[2000, 5000, 10000].map((preset) => (
+                                    <button
+                                        key={preset}
+                                        type="button"
+                                        onClick={() => {
+                                            setAmount(preset);
+                                            setCustomAmount('');
+                                        }}
+                                        className={`py-2 px-3 rounded-xl border text-xs font-mono font-bold transition ${
+                                            amount === preset && !customAmount
+                                                ? 'bg-white text-black border-white'
+                                                : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
+                                        }`}
+                                    >
+                                        ₦{preset.toLocaleString()}
+                                    </button>
+                                ))}
+                            </div>
 
-                        <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 font-mono text-xs">
-                                ₦
-                            </span>
-                            <input
-                                type="number"
-                                min={500}
-                                placeholder="Custom amount (min ₦500)"
-                                value={customAmount}
-                                onChange={(e) => setCustomAmount(e.target.value)}
-                                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl py-2.5 pl-7 pr-3 text-xs text-white font-mono focus:outline-none focus:border-white transition"
-                            />
-                        </div>
+                            <div className="relative">
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 font-mono text-xs">
+                                    ₦
+                                </span>
+                                <input
+                                    type="number"
+                                    min={500}
+                                    placeholder="Custom amount (min ₦500)"
+                                    value={customAmount}
+                                    onChange={(e) => setCustomAmount(e.target.value)}
+                                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl py-2.5 pl-7 pr-3 text-xs text-white font-mono focus:outline-none focus:border-white transition"
+                                />
+                            </div>
 
-                        <button
-                            onClick={handlePaystackTopUp}
-                            disabled={isProcessing || selectedAmount < 500}
-                            className="w-full mt-3 py-3 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 transition"
-                        >
-                            {isProcessing ? (
-                                <span>Verifying with Paystack...</span>
-                            ) : (
-                                <>
-                                    <CreditCard className="w-4 h-4" />
-                                    <span>Fund ₦{selectedAmount.toLocaleString()} via Paystack</span>
-                                </>
-                            )}
-                        </button>
-                    </div>
+                            <button
+                                onClick={handlePaystackTopUp}
+                                disabled={isProcessing || selectedAmount < 500}
+                                className="w-full mt-3 py-3 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 transition"
+                            >
+                                {isProcessing ? (
+                                    <span>Verifying with Paystack...</span>
+                                ) : (
+                                    <>
+                                        <CreditCard className="w-4 h-4" />
+                                        <span>Fund ₦{selectedAmount.toLocaleString()} via Paystack</span>
+                                    </>
+                                )}
+                            </button>
+                        </div>
+                    )}
+
+                    {isDriver && (
+                        <div className="p-3 bg-zinc-900 border border-zinc-800 rounded-xl text-xs text-zinc-400">
+                            Partner driver accounts are cashless payout accounts. Trip earnings are credited automatically upon ride completion — visit <strong>Activity</strong> to cash out to your bank.
+                        </div>
+                    )}
 
                     <div>
                         <h3 className="text-xs font-semibold text-zinc-400 mb-2">Recent Transactions</h3>

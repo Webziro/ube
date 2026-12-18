@@ -5,6 +5,8 @@ export interface IDriverProfile {
     kycStatus: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
     licenseNumber?: string;
     ninNumber?: string;
+    phoneNumber?: string;
+    passportPhotoUrl?: string;
     vehicle: {
         make: string;
         model: string;
@@ -44,6 +46,8 @@ const DriverProfileSchema = new Schema<IDriverProfile>(
         },
         licenseNumber: { type: String, trim: true },
         ninNumber: { type: String, trim: true },
+        phoneNumber: { type: String, trim: true },
+        passportPhotoUrl: { type: String },
         vehicle: {
             make: { type: String, required: true },
             model: { type: String, required: true },

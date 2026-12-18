@@ -16,9 +16,10 @@ import {
     Sliders,
     AlertTriangle,
     Lock,
+    UserCheck,
 } from 'lucide-react';
 
-type AdminTab = 'overview' | 'drivers' | 'rides' | 'users' | 'pricing' | 'payouts';
+type AdminTab = 'overview' | 'drivers' | 'rides' | 'riders' | 'admins' | 'pricing' | 'payouts';
 
 export default function AdminDashboardPage() {
     const { currentUser, isAuthenticated, sessionChecked, login, logout } = useAuthStore();
@@ -34,7 +35,6 @@ export default function AdminDashboardPage() {
     const [adminLoginError, setAdminLoginError] = useState<string | null>(null);
 
     const [metrics, setMetrics] = useState<any>(null);
-    const [securityLogs, setSecurityLogs] = useState<any[]>([]);
     const [drivers, setDrivers] = useState<any[]>([]);
     const [rides, setRides] = useState<any[]>([]);
     const [users, setUsers] = useState<any[]>([]);
@@ -52,7 +52,6 @@ export default function AdminDashboardPage() {
                 const data = await res.json();
                 if (res.ok && data.success) {
                     setMetrics(data.metrics);
-                    setSecurityLogs(data.recentSecurityLogs || []);
                 } else {
                     setError(data.message || 'Unable to load overview');
                 }
@@ -64,7 +63,7 @@ export default function AdminDashboardPage() {
                 const res = await fetch('/api/admin/rides', { credentials: 'include' });
                 const data = await res.json();
                 if (res.ok && data.success) setRides(data.rides || []);
-            } else if (targetTab === 'users') {
+            } else if (targetTab === 'riders' || targetTab === 'admins') {
                 const res = await fetch('/api/admin/users', { credentials: 'include' });
                 const data = await res.json();
                 if (res.ok && data.success) setUsers(data.users || []);
@@ -109,6 +108,25 @@ export default function AdminDashboardPage() {
         }
     };
 
+    const handleAutoApproveAllDrivers = async () => {
+        setFeedback(null);
+        setError(null);
+        const headers = await buildSecureHeaders();
+        const res = await fetch('/api/admin/drivers', {
+            method: 'PATCH',
+            headers,
+            credentials: 'include',
+            body: JSON.stringify({ approveAllPending: true }),
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            setFeedback(data.message);
+            await loadTabData('drivers');
+        } else {
+            setError(data.message || 'Failed to auto-approve drivers');
+        }
+    };
+
     const handleUserSuspend = async (userId: string, isSuspended: boolean) => {
         setFeedback(null);
         setError(null);
@@ -122,7 +140,7 @@ export default function AdminDashboardPage() {
         const data = await res.json();
         if (res.ok && data.success) {
             setFeedback(data.message);
-            await loadTabData('users');
+            await loadTabData(tab);
         } else {
             setError(data.message || 'Failed to update user');
         }
@@ -205,6 +223,9 @@ export default function AdminDashboardPage() {
         }
     };
 
+    const riderUsers = users.filter((u) => u.role === 'passenger');
+    const adminUsers = users.filter((u) => u.role === 'admin');
+
     return (
         <main className="w-screen h-screen flex flex-col overflow-hidden bg-black text-white font-sans">
             <Header />
@@ -237,7 +258,7 @@ export default function AdminDashboardPage() {
                                             type="email"
                                             value={adminEmail}
                                             onChange={(e) => setAdminEmail(e.target.value)}
-                                            placeholder="admin@ube.ng"
+                                            placeholder="ubeadmin@gmail.com"
                                             className="w-full bg-zinc-900 border border-zinc-700 rounded-xl p-3 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white"
                                             required
                                         />
@@ -282,7 +303,6 @@ export default function AdminDashboardPage() {
                         </div>
                     ) : (
                         <>
-                            {/* Header Bar */}
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800 pb-5">
                                 <div>
                                     <div className="flex items-center gap-2 text-xs font-mono text-emerald-400">
@@ -301,14 +321,15 @@ export default function AdminDashboardPage() {
                                 </button>
                             </div>
 
-                            {/* Navigation Tabs */}
+                            {/* Navigation Tabs — Separate tabs for Driver KYC, Rider Users, and Admin Users */}
                             <div className="flex flex-wrap gap-2">
                                 {(
                                     [
-                                        { id: 'overview', label: 'Overview & Security', icon: Activity },
+                                        { id: 'overview', label: 'Overview', icon: Activity },
                                         { id: 'drivers', label: 'Driver KYC Queue', icon: Car },
                                         { id: 'rides', label: 'Live Rides', icon: Shield },
-                                        { id: 'users', label: 'Users', icon: Users },
+                                        { id: 'riders', label: 'Rider Users', icon: Users },
+                                        { id: 'admins', label: 'Admin Users', icon: UserCheck },
                                         { id: 'pricing', label: 'Pricing & Surge', icon: Sliders },
                                         { id: 'payouts', label: 'Driver Payouts', icon: DollarSign },
                                     ] as const
@@ -348,61 +369,45 @@ export default function AdminDashboardPage() {
                                 </div>
                             )}
 
-                            {/* TAB: OVERVIEW */}
+                            {/* TAB: OVERVIEW (Clean KPIs only — Security Audit Events removed) */}
                             {tab === 'overview' && metrics && (
-                                <div className="space-y-6">
-                                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                                        {[
-                                            { label: 'Total GMV', value: `₦${(metrics.totalGmv || 0).toLocaleString()}`, accent: 'text-emerald-400' },
-                                            { label: 'Platform Revenue', value: `₦${(metrics.totalPlatformRevenue || 0).toLocaleString()}`, accent: 'text-emerald-400' },
-                                            { label: 'Active Rides', value: metrics.activeRides, accent: 'text-white' },
-                                            { label: 'Completed Rides', value: metrics.completedRides, accent: 'text-white' },
-                                            { label: 'Passengers', value: metrics.totalPassengers, accent: 'text-zinc-200' },
-                                            { label: 'Online Drivers', value: `${metrics.onlineDrivers} / ${metrics.totalDrivers}`, accent: 'text-blue-400' },
-                                            { label: 'Pending Driver KYC', value: metrics.pendingKycCount, accent: 'text-amber-400' },
-                                            { label: 'Pending Payouts', value: metrics.pendingPayouts, accent: 'text-amber-400' },
-                                        ].map((card) => (
-                                            <div key={card.label} className="bg-zinc-950 border border-zinc-800 rounded-2xl p-5">
-                                                <div className="text-[11px] font-mono text-zinc-500 uppercase">{card.label}</div>
-                                                <div className={`text-2xl font-mono font-black mt-1 ${card.accent}`}>{card.value}</div>
-                                            </div>
-                                        ))}
-                                    </div>
-
-                                    <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-5 space-y-3">
-                                        <h2 className="text-sm font-bold text-white">Recent Security Audit Events</h2>
-                                        <div className="space-y-2 max-h-80 overflow-y-auto">
-                                            {securityLogs.length === 0 ? (
-                                                <p className="text-xs text-zinc-500">No security events logged yet.</p>
-                                            ) : (
-                                                securityLogs.map((log) => (
-                                                    <div
-                                                        key={log.id}
-                                                        className="p-3 bg-zinc-900/60 border border-zinc-800 rounded-xl flex items-center justify-between text-xs font-mono"
-                                                    >
-                                                        <div>
-                                                            <span className="font-bold text-white">{log.eventType}</span>
-                                                            <span className="text-zinc-500 ml-2">({log.userId})</span>
-                                                            <div className="text-[11px] text-zinc-400">{log.details}</div>
-                                                        </div>
-                                                        <div className="text-right text-[11px] text-zinc-500">
-                                                            <div>{log.ipAddress}</div>
-                                                            <div>{log.createdAt ? new Date(log.createdAt).toLocaleString() : ''}</div>
-                                                        </div>
-                                                    </div>
-                                                ))
-                                            )}
+                                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                                    {[
+                                        { label: 'Total GMV', value: `₦${(metrics.totalGmv || 0).toLocaleString()}`, accent: 'text-emerald-400' },
+                                        { label: 'Platform Revenue', value: `₦${(metrics.totalPlatformRevenue || 0).toLocaleString()}`, accent: 'text-emerald-400' },
+                                        { label: 'Active Rides', value: metrics.activeRides, accent: 'text-white' },
+                                        { label: 'Completed Rides', value: metrics.completedRides, accent: 'text-white' },
+                                        { label: 'Rider Users', value: metrics.totalPassengers, accent: 'text-zinc-200' },
+                                        { label: 'Online Drivers', value: `${metrics.onlineDrivers} / ${metrics.totalDrivers}`, accent: 'text-blue-400' },
+                                        { label: 'Pending Driver KYC', value: metrics.pendingKycCount, accent: 'text-amber-400' },
+                                        { label: 'Pending Payouts', value: metrics.pendingPayouts, accent: 'text-amber-400' },
+                                    ].map((card) => (
+                                        <div key={card.label} className="bg-zinc-950 border border-zinc-800 rounded-2xl p-5">
+                                            <div className="text-[11px] font-mono text-zinc-500 uppercase">{card.label}</div>
+                                            <div className={`text-2xl font-mono font-black mt-1 ${card.accent}`}>{card.value}</div>
                                         </div>
-                                    </div>
+                                    ))}
                                 </div>
                             )}
 
-                            {/* TAB: DRIVER KYC */}
+                            {/* TAB: DRIVER KYC QUEUE */}
                             {tab === 'drivers' && (
-                                <div className="space-y-3">
+                                <div className="space-y-4">
+                                    <div className="flex items-center justify-between">
+                                        <p className="text-xs text-zinc-400">
+                                            Showing all registered drivers ({drivers.length})
+                                        </p>
+                                        <button
+                                            onClick={handleAutoApproveAllDrivers}
+                                            className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs rounded-xl transition"
+                                        >
+                                            Auto-Approve All Pending Drivers
+                                        </button>
+                                    </div>
+
                                     {drivers.length === 0 ? (
                                         <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-8 text-center text-xs text-zinc-500">
-                                            No partner driver profiles registered yet.
+                                            No partner drivers registered yet.
                                         </div>
                                     ) : (
                                         drivers.map((d) => (
@@ -410,19 +415,41 @@ export default function AdminDashboardPage() {
                                                 key={d.userId}
                                                 className="bg-zinc-950 border border-zinc-800 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
                                             >
-                                                <div className="space-y-1">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="font-bold text-sm">{d.user?.fullName || d.userId}</span>
-                                                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-800 text-zinc-200">
-                                                            {d.kycStatus}
-                                                        </span>
-                                                        <span className="text-[10px] font-mono text-zinc-400">{d.city}</span>
-                                                    </div>
-                                                    <div className="text-xs text-zinc-400 font-mono">
-                                                        {d.user?.email} · {d.user?.phone}
-                                                    </div>
-                                                    <div className="text-xs text-zinc-300">
-                                                        Vehicle: {d.vehicle?.color} {d.vehicle?.make} {d.vehicle?.model} ({d.vehicle?.plate}) — {d.vehicle?.tier}
+                                                <div className="flex items-start gap-4">
+                                                    {d.passportPhotoUrl ? (
+                                                        <img
+                                                            src={d.passportPhotoUrl}
+                                                            alt="Driver passport"
+                                                            className="w-16 h-16 rounded-xl object-cover border border-zinc-700 shrink-0"
+                                                        />
+                                                    ) : (
+                                                        <div className="w-16 h-16 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-[10px] text-zinc-500 shrink-0">
+                                                            No Photo
+                                                        </div>
+                                                    )}
+                                                    <div className="space-y-1">
+                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                            <span className="font-bold text-sm">{d.user?.fullName || d.userId}</span>
+                                                            <span
+                                                                className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold ${
+                                                                    d.kycStatus === 'APPROVED'
+                                                                        ? 'bg-emerald-950 text-emerald-400'
+                                                                        : 'bg-amber-950 text-amber-400'
+                                                                }`}
+                                                            >
+                                                                {d.kycStatus}
+                                                            </span>
+                                                            <span className="text-[10px] font-mono text-zinc-400">{d.city}</span>
+                                                        </div>
+                                                        <div className="text-xs text-zinc-400 font-mono">
+                                                            {d.user?.email} · Phone: {d.phoneNumber || d.user?.phone || 'Not provided'}
+                                                        </div>
+                                                        <div className="text-xs text-zinc-300 font-mono">
+                                                            License: {d.licenseNumber || 'Pending'} · NIN: {d.ninNumber || 'Pending'}
+                                                        </div>
+                                                        <div className="text-xs text-zinc-400">
+                                                            Vehicle: {d.vehicle?.color} {d.vehicle?.make} {d.vehicle?.model} ({d.vehicle?.plate}) — {d.vehicle?.tier}
+                                                        </div>
                                                     </div>
                                                 </div>
                                                 <div className="flex gap-2">
@@ -492,29 +519,33 @@ export default function AdminDashboardPage() {
                                 </div>
                             )}
 
-                            {/* TAB: USERS */}
-                            {tab === 'users' && (
+                            {/* TAB: RIDER USERS */}
+                            {tab === 'riders' && (
                                 <div className="space-y-2">
-                                    {users.map((u) => (
-                                        <div
-                                            key={u.id}
-                                            className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-mono"
-                                        >
-                                            <div>
-                                                <div className="flex items-center gap-2">
-                                                    <span className="font-bold text-white">{u.fullName}</span>
-                                                    <span className="px-2 py-0.5 bg-zinc-800 rounded uppercase text-[10px]">{u.role}</span>
-                                                    {u.isSuspended && (
-                                                        <span className="px-2 py-0.5 bg-red-950 text-red-400 rounded text-[10px]">
-                                                            SUSPENDED
-                                                        </span>
-                                                    )}
+                                    {riderUsers.length === 0 ? (
+                                        <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-8 text-center text-xs text-zinc-500">
+                                            No rider accounts registered yet.
+                                        </div>
+                                    ) : (
+                                        riderUsers.map((u) => (
+                                            <div
+                                                key={u.id}
+                                                className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-mono"
+                                            >
+                                                <div>
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="font-bold text-white">{u.fullName}</span>
+                                                        <span className="px-2 py-0.5 bg-zinc-800 rounded uppercase text-[10px]">RIDER</span>
+                                                        {u.isSuspended && (
+                                                            <span className="px-2 py-0.5 bg-red-950 text-red-400 rounded text-[10px]">
+                                                                SUSPENDED
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div className="text-zinc-400 mt-0.5">
+                                                        {u.email} · {u.phone} · Wallet: ₦{(u.walletBalance || 0).toLocaleString()}
+                                                    </div>
                                                 </div>
-                                                <div className="text-zinc-400 mt-0.5">
-                                                    {u.email} · {u.phone} · Wallet: ₦{(u.walletBalance || 0).toLocaleString()}
-                                                </div>
-                                            </div>
-                                            {u.role !== 'admin' && (
                                                 <button
                                                     onClick={() => handleUserSuspend(u.id, !u.isSuspended)}
                                                     className={`px-3.5 py-2 rounded-xl font-bold text-xs transition ${
@@ -525,7 +556,32 @@ export default function AdminDashboardPage() {
                                                 >
                                                     {u.isSuspended ? 'Reinstate' : 'Suspend'}
                                                 </button>
-                                            )}
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            )}
+
+                            {/* TAB: ADMIN USERS */}
+                            {tab === 'admins' && (
+                                <div className="space-y-2">
+                                    {adminUsers.map((u) => (
+                                        <div
+                                            key={u.id}
+                                            className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between text-xs font-mono"
+                                        >
+                                            <div>
+                                                <div className="flex items-center gap-2">
+                                                    <span className="font-bold text-white">{u.fullName}</span>
+                                                    <span className="px-2 py-0.5 bg-emerald-950 text-emerald-400 rounded uppercase text-[10px]">
+                                                        ADMIN
+                                                    </span>
+                                                </div>
+                                                <div className="text-zinc-400 mt-0.5">
+                                                    {u.email} · {u.phone}
+                                                </div>
+                                            </div>
+                                            <span className="text-[11px] text-zinc-500">Protected Role</span>
                                         </div>
                                     ))}
                                 </div>

@@ -12,6 +12,8 @@ import {
     Shield,
     ChevronDown,
     ChevronUp,
+    Eye,
+    EyeOff,
 } from 'lucide-react';
 
 export default function ProfileMenu() {
@@ -19,6 +21,7 @@ export default function ProfileMenu() {
     const { activeRole } = useRideStore();
     const { balance, setWalletModalOpen } = useWalletStore();
     const [dropdownOpen, setDropdownOpen] = useState(false);
+    const [hideBalance, setHideBalance] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -126,17 +129,32 @@ export default function ProfileMenu() {
                         </Link>
                     </div>
 
-                    <div
-                        onClick={() => {
-                            setDropdownOpen(false);
-                            setWalletModalOpen(true);
-                        }}
-                        className="bg-zinc-100 hover:bg-zinc-200/80 rounded-2xl p-4 flex items-center justify-between cursor-pointer transition my-3"
-                    >
-                        <span className="text-sm font-semibold text-black">Ube Cash</span>
-                        <span className="text-base font-bold text-black">
-                            NGN {balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
-                        </span>
+                    <div className="bg-zinc-100 hover:bg-zinc-200/80 rounded-2xl p-4 flex items-center justify-between transition my-3">
+                        <div
+                            onClick={() => {
+                                setDropdownOpen(false);
+                                setWalletModalOpen(true);
+                            }}
+                            className="flex-1 cursor-pointer"
+                        >
+                            <span className="text-sm font-semibold text-black block">Ube Cash</span>
+                            <span className="text-base font-bold text-black">
+                                {hideBalance
+                                    ? 'NGN ••••••'
+                                    : `NGN ${balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`}
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setHideBalance((prev) => !prev);
+                            }}
+                            className="p-2 rounded-xl bg-white hover:bg-zinc-50 text-zinc-600 hover:text-black transition"
+                            title={hideBalance ? 'Show balance' : 'Hide balance'}
+                        >
+                            {hideBalance ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                        </button>
                     </div>
 
                     {isAdmin && (

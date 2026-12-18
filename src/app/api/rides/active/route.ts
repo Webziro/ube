@@ -58,15 +58,18 @@ async function enrichRide(ride: any) {
  * GET /api/rides/active
  * Returns the authenticated user's own active ride enriched with real driver/passenger info
  */
-export async function GET() {
+export async function GET(request: Request) {
     const session = await getAuthSessionFromRequest();
     if (!session) {
         return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }
 
+    const { searchParams } = new URL(request.url);
+    const isDriverView = session.role === 'driver' || searchParams.get('mode') === 'driver';
+
     const conn = await connectToDatabase();
     if (conn) {
-        if (session.role === 'driver') {
+        if (isDriverView) {
             let ride = await RideModel.findOne({
                 driverId: session.userId,
                 status: { $in: ['ACCEPTED', 'ARRIVED_AT_PICKUP', 'IN_TRIP'] as RideStatus[] },

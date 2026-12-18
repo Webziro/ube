@@ -11,7 +11,9 @@ class ApiService {
         if (typeof window === 'undefined') return;
 
         // 0. Immediately restore any active ride from MongoDB (survives page refresh!)
-        fetch('/api/rides/active', { credentials: 'include' })
+        const initRole = useRideStore.getState().activeRole;
+        const initUrl = initRole === 'driver' ? '/api/rides/active?mode=driver' : '/api/rides/active';
+        fetch(initUrl, { credentials: 'include' })
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
                 if (data?.success && data.ride) {
@@ -67,7 +69,11 @@ class ApiService {
 
                     if (!isDriverListening && rideState.status === 'IDLE') return;
 
-                    const res = await fetch('/api/rides/active', { credentials: 'include' });
+                    const activeUrl =
+                        rideState.activeRole === 'driver'
+                            ? '/api/rides/active?mode=driver'
+                            : '/api/rides/active';
+                    const res = await fetch(activeUrl, { credentials: 'include' });
                     if (res.ok) {
                         const data = await res.json();
                         if (data.success && data.ride) {

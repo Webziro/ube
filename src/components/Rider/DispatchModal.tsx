@@ -3,9 +3,14 @@
 import React, { useEffect, useState } from 'react';
 import { useRideStore } from '@/store/useRideStore';
 import { apiService } from '@/services/api';
-import { Navigation, MapPin, Check, X, Bell, AlertCircle } from 'lucide-react';
+import { Navigation, MapPin, Check, X, Bell, AlertCircle, ShieldAlert } from 'lucide-react';
 
-export default function DispatchModal() {
+interface DispatchModalProps {
+    kycStatus?: string;
+    onOpenKyc?: () => void;
+}
+
+export default function DispatchModal({ kycStatus = 'PENDING', onOpenKyc }: DispatchModalProps) {
     const {
         rideId,
         pickup,
@@ -17,16 +22,18 @@ export default function DispatchModal() {
         selectedTier,
     } = useRideStore();
 
-    const [timeLeft, setTimeLeft] = useState(20);
+    const [timeLeft, setTimeLeft] = useState(25);
     const [accepting, setAccepting] = useState(false);
     const [error, setError] = useState<string | null>(null);
+
+    const isKycApproved = kycStatus === 'APPROVED';
 
     useEffect(() => {
         const interval = setInterval(() => {
             setTimeLeft((prev) => {
                 if (prev <= 1) {
                     declineDispatch();
-                    return 20;
+                    return 25;
                 }
                 return prev - 1;
             });
@@ -37,6 +44,10 @@ export default function DispatchModal() {
     const driverPayout = Math.round(estimatedFare * 0.8);
 
     const handleAccept = async () => {
+        if (!isKycApproved) {
+            setError('You must submit your Driver KYC and be approved by Admin before accepting rides.');
+            return;
+        }
         setAccepting(true);
         setError(null);
         const res = await apiService.acceptDispatch(rideId || undefined);
@@ -67,6 +78,29 @@ export default function DispatchModal() {
                         {timeLeft}s
                     </div>
                 </div>
+
+                {!isKycApproved && (
+                    <div className="p-3 bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-lg font-medium flex items-start gap-2">
+                        <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div className="space-y-1.5">
+                            <div>
+                                <strong>KYC Required ({kycStatus}):</strong> You can preview this ride, but you cannot accept until you submit KYC and receive Admin approval.
+                            </div>
+                            {onOpenKyc && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        declineDispatch();
+                                        onOpenKyc();
+                                    }}
+                                    className="px-2.5 py-1 bg-black text-white font-bold text-[11px] rounded-md"
+                                >
+                                    Complete Driver KYC Now
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                )}
 
                 {error && (
                     <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg font-medium flex items-center gap-2">
@@ -121,15 +155,15 @@ export default function DispatchModal() {
                         className="py-3.5 bg-zinc-100 hover:bg-zinc-200 text-black border border-zinc-300 font-mono font-bold text-xs uppercase tracking-wider rounded-lg flex items-center justify-center gap-1.5 transition-all active:scale-[0.98]"
                     >
                         <X className="w-4 h-4" />
-                        Decline
+                        Dismiss
                     </button>
                     <button
                         onClick={handleAccept}
-                        disabled={accepting}
-                        className="py-3.5 bg-black hover:bg-zinc-800 disabled:opacity-50 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-lg flex items-center justify-center gap-1.5 shadow-xl transition-all border border-black active:scale-[0.98]"
+                        disabled={accepting || !isKycApproved}
+                        className="py-3.5 bg-black hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed text-white font-mono font-bold text-xs uppercase tracking-wider rounded-lg flex items-center justify-center gap-1.5 shadow-xl transition-all border border-black active:scale-[0.98]"
                     >
                         <Check className="w-4 h-4 text-emerald-400" />
-                        {accepting ? 'ACCEPTING...' : 'ACCEPT DISPATCH'}
+                        {accepting ? 'ACCEPTING...' : isKycApproved ? 'ACCEPT DISPATCH' : 'KYC REQUIRED'}
                     </button>
                 </div>
             </div>
