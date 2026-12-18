@@ -21,7 +21,7 @@ import {
 type AdminTab = 'overview' | 'drivers' | 'rides' | 'users' | 'pricing' | 'payouts';
 
 export default function AdminDashboardPage() {
-    const { currentUser, isAuthenticated, sessionChecked, setAuthModalOpen } = useAuthStore();
+    const { currentUser, isAuthenticated, sessionChecked, setAuthModalOpen, logout } = useAuthStore();
     const [tab, setTab] = useState<AdminTab>('overview');
     const [loading, setLoading] = useState(false);
     const [feedback, setFeedback] = useState<string | null>(null);
@@ -195,13 +195,28 @@ export default function AdminDashboardPage() {
                             <p className="text-xs text-zinc-400 leading-relaxed">
                                 Sign in with an administrator account to access Ube Operations.
                             </p>
-                            {!isAuthenticated && (
+                            {!isAuthenticated ? (
                                 <button
                                     onClick={() => setAuthModalOpen(true, 'login', 'passenger')}
                                     className="w-full py-3 bg-white text-black font-bold text-xs rounded-xl hover:bg-zinc-200 transition"
                                 >
                                     Sign in as Administrator
                                 </button>
+                            ) : (
+                                <div className="space-y-3 pt-2">
+                                    <p className="text-[11px] font-mono text-amber-400">
+                                        Currently signed in as {currentUser?.email} ({currentUser?.role}).
+                                    </p>
+                                    <button
+                                        onClick={async () => {
+                                            await logout();
+                                            setAuthModalOpen(true, 'login', 'passenger');
+                                        }}
+                                        className="w-full py-3 bg-white text-black font-bold text-xs rounded-xl hover:bg-zinc-200 transition"
+                                    >
+                                        Sign Out &amp; Sign In as Administrator
+                                    </button>
+                                </div>
                             )}
                         </div>
                     ) : (
