@@ -43,7 +43,7 @@ export default function EarningsWidget() {
             <div className="grid grid-cols-3 gap-3">
                 <div className="bg-zinc-50 border border-zinc-200 rounded-lg p-3 flex flex-col justify-between">
                     <div className="text-[10px] font-mono text-zinc-400 font-bold uppercase">
-                        Today's Earnings
+                        Today&apos;s Earnings
                     </div>
                     <div className="text-base font-mono font-black text-black mt-1">
                         ₦{driverEarnings.toLocaleString()}

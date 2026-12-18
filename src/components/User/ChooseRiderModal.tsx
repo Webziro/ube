@@ -249,12 +249,12 @@ export default function ChooseRiderModal({
 
                         {/* Ube Phone Privacy Note */}
                         <p className="text-xs text-zinc-500 font-medium">
-                            Ube won't share this phone number with drivers
+                            Ube won&apos;t share this phone number with drivers
                         </p>
 
                         {/* Legal Agreement Terms */}
                         <p className="text-xs text-zinc-500 leading-normal">
-                            By tapping "Add rider", you confirm that your friend agreed to share
+                            By tapping &quot;Add rider&quot;, you confirm that your friend agreed to share
                             their contact information with Ube and to receive SMS about this trip.
                         </p>
 
